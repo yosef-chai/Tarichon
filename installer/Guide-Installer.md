@@ -96,7 +96,7 @@ launcher קטן מקומפל Native AOT, שמפעיל את `HebrewTaskbarWidget.
 "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" Tarichon-Setup.iss
 ```
 
-קובץ ה-Setup הסופי ייווצר בתוך `Output\Tarichon-Setup-0.10.2.exe`
+קובץ ה-Setup הסופי ייווצר בתוך `Output\Tarichon-Setup-1.0.0.exe`
 (המספר יתעדכן אוטומטית לפי `MyAppVersion` בראש הסקריפט).
 
 ---
