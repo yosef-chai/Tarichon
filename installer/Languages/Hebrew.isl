@@ -379,11 +379,3 @@ AddonHostProgramNotFound=לא ניתן היה לאתר את ‎%1‎ בתיקי�
 
 ; *** הודעות מותאמות-אישית עבור תוכנית ההתקנה של "תאריכון"
 LaunchAtStartupTaskDescription=הפעלת תאריכון אוטומטית עם עליית Windows
-DotNetCheckingLabel=בודק אם .NET Desktop Runtime 8 מותקן במחשב...
-DotNetMissingLabel=לא נמצא .NET Desktop Runtime 8 (נדרש להרצת התוכנה).
-DotNetMissingConfirmLabel=לא נמצא במחשב זה .NET Desktop Runtime 8, הנדרש כדי להריץ את תאריכון. האם להוריד ולהתקין אותו כעת (נדרש חיבור אינטרנט)?%nאם תבחר "לא", ההתקנה תמשיך, אך ייתכן שהתוכנה לא תפעל כראוי עד שתתקין אותו ידנית.
-DotNetDownloadingLabel=מוריד את .NET Desktop Runtime 8 הנדרש...
-DotNetInstallingLabel=מתקין את .NET Desktop Runtime 8 (אנא המתן, פעולה זו עשויה להימשך מספר דקות)...
-DotNetInstallFailedLabel=התקנת .NET Desktop Runtime 8 נכשלה. ניתן להתקין אותו ידנית מהכתובת:%nhttps://dotnet.microsoft.com/download/dotnet/8.0%n%nההתקנה של תאריכון תמשיך, אך ייתכן שהתוכנה לא תפעל כראוי עד להתקנת ה-Runtime.
-DotNetDownloadFailedLabel=הורדת .NET Desktop Runtime 8 נכשלה. יש לוודא שקיים חיבור אינטרנט תקין, או להתקין אותו ידנית מהכתובת:%nhttps://dotnet.microsoft.com/download/dotnet/8.0%n%nההתקנה של תאריכון תמשיך, אך ייתכן שהתוכנה לא תפעל כראוי עד להתקנת ה-Runtime.
-DotNetAlreadyInstalledLabel=.NET Desktop Runtime 8 כבר מותקן - מדלג על שלב זה.

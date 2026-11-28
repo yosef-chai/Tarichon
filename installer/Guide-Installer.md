@@ -16,9 +16,9 @@ Icons\
   app.ico                    <- אייקון התוכנה
   WizardSmall.png             <- תמונה קטנה שנוצרה מהאייקון, לתצוגה בפינת חלונית ההתקנה
 App-Files\                 <- כאן מניחים את קבצי הפרסום של התוכנה הראשית (ראו שלב 1)
-SettingsRecovery-Files\    <- כאן מניחים את קבצי HebrewTaskbarWidgetSettings.*
-build-installer.ps1        <- בונה הכל בפקודה אחת (ראו "הדרך המהירה")
-Redist\                    <- (ריקה כברירת מחדל) - למתקין ה-.NET, רק במצב "הכללה מקומית"
+SettingsRecovery-Files\    <- כאן מניחים את HebrewTaskbarWidgetSettings.exe בלבד
+build-installer.bat        <- בונה הכל בלחיצה כפולה (ראו "הדרך המהירה")
+build-installer.ps1        <- הסקריפט שה-bat מריץ
 Output\                    <- כאן ייווצר קובץ ה-Setup הסופי לאחר קימפול
 ```
 
@@ -31,45 +31,51 @@ Output\                    <- כאן ייווצר קובץ ה-Setup הסופי �
 1. **Inno Setup 6** (הגרסה החינמית) - להורדה מ-
    https://jrsoftware.org/isdl.php - יש להתקין את הגרסה הרגילה (לא
    ה-QSP), שכוללת את ה-IDE (Compiler) ואת ISCC.exe לקימפול משורת הפקודה.
-2. **.NET 8 SDK** (להריץ `dotnet publish`) - אם כבר בניתם/הרצתם את
-   הפרוייקט ב-Visual Studio, כנראה שכבר מותקן אצלכם.
+2. **.NET 10 SDK** (להריץ `dotnet publish`).
+3. **Visual Studio עם עומס העבודה של C++** - נדרש ל-Native AOT, שבו
+   נבנה כלי ההגדרות. `build-installer.ps1` מוסיף את vswhere ל-PATH בעצמו.
+
+למחשב היעד לא צריך להתקין כלום: ‏.NET 10 (גרסה 10.0.15) ו-Windows App SDK
+2.7.0 ארוזים בתיקיית התוכנה (self-contained). נתמכים Windows 10 גרסה
+1809 ומעלה ו-Windows 11, בארכיטקטורת x64.
 
 ## הדרך המהירה: סקריפט אחד
 
-הסקריפט `build-installer.ps1` מבצע את שלבים 1 ו-4 לבד. הוא מפרסם את שני הפרוייקטים לתיקייה זמנית, לוקח את מספר הגרסה מה-csproj ומקמפל:
+לחיצה כפולה על `build-installer.bat` בודקת שהכלים הדרושים מותקנים, ובונה גם את קובץ ההתקנה וגם את הגרסה הניידת.
+
+הסקריפט `build-installer.ps1` מבצע את שלבים 1 ו-3 לבד. הוא מפרסם את שני הפרוייקטים לתיקייה זמנית, בודק שנוצר `HebrewTaskbarWidget.pri`, לוקח את מספר הגרסה מה-csproj ומקמפל:
 
 ```bash
 powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1
 ```
 
-הקובץ נוצר ב-`Output\Tarichon-Setup-<גרסה>.exe`. אין צורך להעתיק ידנית לתיקיות App-Files ו-SettingsRecovery-Files.
+הקובץ נוצר ב-`Output\Tarichon-Setup-<גרסה>.exe`. עם `-All` נוצר גם `Tarichon-Portable.zip`. אין צורך להעתיק ידנית לתיקיות App-Files ו-SettingsRecovery-Files.
 
 ## שלב 1: פרסום (Publish) והנחת הקבצים בתיקיות
 
-התוכנה מפורסמת במצב **תלוי-Framework** (Framework-Dependent) - כלומר
-קובץ ה-exe עצמו קטן, אך דורש שה-**.NET 8 Desktop Runtime** יהיה מותקן
-במחשב שמריץ אותו. זו הסיבה שהתקנת ה-Runtime משולבת בקובץ ההתקנה (ראו
-שלב 3 למטה).
+התוכנה מפורסמת במצב **self-contained**: ה-Runtime וה-Windows App SDK
+נארזים בתיקיית התוכנה, ולכן ההתקנה לא תלויה בשום דבר במחשב היעד.
 
-מתיקיית `src\HebrewTaskbarWidget.SettingsRecovery` (שבה יושבים שני ה-csproj), יש להריץ:
+מתיקיית השורש של המאגר, מריצים (את `<App-Files>` ו-`<SettingsRecovery-Files>` מחליפים בנתיבי התיקיות):
 
 ```bash
-dotnet publish HebrewTaskbarWidget.csproj -c Release -r win-x64 --self-contained false
-dotnet publish HebrewTaskbarWidget.SettingsRecovery.csproj -c Release -r win-x64 --self-contained false
+dotnet publish src\HebrewTaskbarWidget.SettingsRecovery\HebrewTaskbarWidget.csproj -c Release -r win-x64 -p:Platform=x64 -o <App-Files>
+dotnet publish src\HebrewTaskbarWidget.SettingsRecovery\HebrewTaskbarWidget.SettingsRecovery.csproj -c Release -r win-x64 -o <SettingsRecovery-Files>
 ```
 
-לאחר מכן:
+**אין להשתמש ב-`--no-build`**: בלי בנייה מלאה חסר קובץ המשאבים
+`HebrewTaskbarWidget.pri` והחלונות לא נטענים.
+
+מפרסום כלי ההגדרות לוקחים רק את `HebrewTaskbarWidgetSettings.exe`. זה
+launcher קטן מקומפל Native AOT, שמפעיל את `HebrewTaskbarWidget.exe --settings`.
 
 | מה | מאיפה | לאן |
 |---|---|---|
-| **כל** תוכן הפרסום של התוכנה הראשית | `bin\Release\net8.0-windows10.0.19041.0\win-x64\publish\` (כל התיקייה, כולל תיקיות משנה) | `App-Files\` |
-| הקבצים `HebrewTaskbarWidgetSettings.*` (exe, dll, deps.json, runtimeconfig.json) | `bin\Settings\Release\net8.0-windows10.0.19041.0\win-x64\publish\` | `SettingsRecovery-Files\` |
+| **כל** תוכן הפרסום של התוכנה הראשית | `bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\` (כל התיקייה, כולל תיקיות משנה) | `App-Files\` |
+| `HebrewTaskbarWidgetSettings.exe` בלבד | פרסום פרוייקט `SettingsRecovery` | `SettingsRecovery-Files\` |
 
-(ה-exe של כלי ההגדרות לא רץ בלי ה-dll וקבצי ה-json שלו. שאר ה-DLL-ים
-משותפים וכבר מגיעים מ-App-Files.)
-
-בכל אחת משתי התיקיות האלה יש קובץ טקסט עם הנחיות דומות - אפשר למחוק
-אותו אחרי שהעתקתם את הקבצים האמיתיים.
+בכל אחת משתי התיקיות יש קובץ טקסט עם הנחיות דומות - אפשר למחוק אותו
+אחרי שהעתקתם את הקבצים האמיתיים.
 
 ## שלב 2: עדכון פרטי הפרסום והרישיון
 
@@ -80,47 +86,7 @@ dotnet publish HebrewTaskbarWidget.SettingsRecovery.csproj -c Release -r win-x64
 ב-`License\License-he.txt`, יש להשלים את השורה:
 `בעל זכויות היוצרים בתוכנה הוא [שם המפתח / בעל הזכויות - נא להשלים].`
 
-## שלב 3: החלטה על מצב הכללת .NET Desktop Runtime 8
-
-התוכנה בודקת בזמן ההתקנה (ראו הסבר מלא ב"פונקציות שהוטמעו" למטה) האם
-**.NET 8 Desktop Runtime x64** כבר מותקן במחשב היעד. אם כן - כל התהליך
-מדולג לגמרי, בלי שום השפעה על ההתקנה. אם לא - ההתנהגות תלויה במצב
-ההפצה (ראו למטה). קיימים שני מצבי הפצה, נשלטים ע"י שורה אחת בראש הסקריפט:
-
-```pascal
-#define IncludeDotNetRuntime false   ; או true
-```
-
-### מצב `false` (ברירת המחדל) - "מקוון" / הפצה קלה
-- קובץ ה-Setup **לא כולל בכלל** את מתקין ה-.NET (חוסך כ-50-60 מ"ב).
-- אם ה-Runtime חסר, **שואלים את המשתמש אישור מפורש** (כן/לא) לפני
-  שמורידים אותו - **דורש חיבור אינטרנט פעיל** באותו רגע. אם המשתמש
-  לוחץ "לא", ההתקנה ממשיכה כרגיל בלי ה-Runtime (התוכנה עצמה עלולה לא
-  לפעול כראוי עד שיתקינו אותו ידנית).
-- זהו המצב שכבר מוגדר כברירת מחדל - **אין צורך בשום פעולה נוספת**.
-
-### מצב `true` - "לא-מקוון" / הפצה עצמאית
-מתאים אם ברצונכם שקובץ ה-Setup יעבוד גם במחשב **בלי אינטרנט בכלל**. אם
-ה-Runtime חסר, הוא מותקן **אוטומטית ובשקט לגמרי** (בלי לשאול, ובלי שום
-חלונית מהמתקין של מיקרוסופט עצמו) - כי הקובץ כבר ארוז בפנים מלכתחילה.
-
-**שני השלבים הבאים חובה, שניהם - לא מספיק לבצע רק אחד מהם:**
-
-1. הורידו את הקובץ `windowsdesktop-runtime-8.0-win-x64.exe` מ-
-   https://dotnet.microsoft.com/download/dotnet/8.0, והניחו אותו
-   בתיקיית `Redist\` (בדיוק בשם הזה).
-2. **בנוסף** (זו הטעות הנפוצה ביותר) - שנו בראש `Tarichon-Setup.iss`
-   את השורה בפועל ל-`#define IncludeDotNetRuntime true`. **רק להניח
-   את הקובץ בתיקייה, בלי לשנות את השורה הזו, לא מספיק** - הקובץ
-   פשוט לא ייכלל בהתקנה בכלל, וזה יקרה **בלי שום הודעת שגיאה בקימפול**
-   (ה-Compiler פשוט "מדלג" על השורה שמכלילה את הקובץ, כי התנאי
-   `#if IncludeDotNetRuntime` הוא false).
-3. קמפלו מחדש.
-
-אם שכחתם את שלב 2, תוכלו לוודא שזה אכן הבעיה: קובץ ה-Setup שנוצר יהיה
-הרבה יותר קטן ממה שהייתם מצפים (מתקין ה-.NET הרשמי הוא כ-50-60 מ"ב).
-
-## שלב 4: קימפול
+## שלב 3: קימפול
 
 **דרך ה-IDE:** פתחו את `Tarichon-Setup.iss` ב-Inno Setup Compiler,
 ולחצו F9.
@@ -164,7 +130,9 @@ dotnet publish HebrewTaskbarWidget.SettingsRecovery.csproj -c Release -r win-x64
   (כדי לא לקחת שום סיכון לפגוע בהתאמות אישיות קיימות) - הסנכרון בפועל
   (מה שבאמת קורה במחשב) עדיין מתבצע במלואו דרך הרישום.
 
-- **בדיקה/התקנה שקטה של .NET Desktop Runtime 8** - ראו שלב 3 למעלה.
+- **ניקוי קבצים ישנים בעדכון** - ב-`[InstallDelete]` נמחקים קבצי ה-Runtime
+  הישנים בתיקיית ההתקנה (`*.dll`, `*.json`, `*.pri`, `*.winmd` ו-`runtimes\`),
+  ותיקיית `VoiceAnnouncements` של המשתמש נשמרת.
 
 - **הסרת התקנה יסודית - משחזרת את שורת המשימות למצב הרגיל** (חדש):
   בעבר, הסרת התקנה רק מחקה קבצים. עכשיו, אם המשתמש אי-פעם השתמש
@@ -176,6 +144,8 @@ dotnet publish HebrewTaskbarWidget.SettingsRecovery.csproj -c Release -r win-x64
   את ההסתרה/הצמצום, ולכן זו החזרה **אמיתית ומלאה** למצב המקורי (לא רק
   "מציגה את השעון שוב", אלא גם מחזירה את הרווח שצומצם). בנוסף, מוחקת
   גם את רשומת ההפעלה האוטומטית עם Windows, אם נוצרה.
+  ב-Windows 11 ההסרה מחזירה את המתג של השעון לערך שהיה לפני תאריכון
+  (נרשם ב-`HKCU\Software\Tarichon`), בלי להפעיל מחדש את Explorer.
 
 - **ממשק הסרה בעברית מלאה, RTL** - קובץ Hebrew.isl (כולל
   `RightToLeft=yes`) משמש **גם** את תוכנית ההתקנה **וגם**, באופן

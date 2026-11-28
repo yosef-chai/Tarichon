@@ -56,12 +56,8 @@ namespace HebrewTaskbarWidget.Services
             locationName?.Trim().StartsWith("ירושלים", StringComparison.Ordinal) == true;
     }
 
-    /// <summary>
-    /// לוח החגים והמועדים: ימים טובים וחול המועד, צומות (כולל דחייה והקדמה), ראש חודש, חנוכה,
-    /// פורים (כולל פורים המשולש), שבתות מיוחדות, ספירת העומר ועוד - בארץ ישראל ובחו"ל.
-    /// ימים לאומיים של מדינת ישראל אינם חלק מהלוח בכוונה.
-    /// כל שנה עברית מחושבת פעם אחת ונשמרת בזיכרון.
-    /// </summary>
+    /// <summary>חגים, צומות, ראש חודש, שבתות מיוחדות, עומר ועוד, בארץ ובחו"ל. בלי ימים לאומיים, בכוונה.
+    /// כל שנה עברית מחושבת פעם אחת ונשמרת.</summary>
     public static class HolidayCalendar
     {
         private static readonly Dictionary<(int Year, bool Israel, bool WalledCity), Dictionary<DateTime, List<HolidayEvent>>> Cache = new();

@@ -10,27 +10,14 @@ namespace HebrewTaskbarWidget.Services
     /// </summary>
     public sealed class ZmanEntry
     {
-        /// <summary>
-        /// מפתח יציב לזיהוי הזמן הזה (לצורך התאמת כללי התראה/נראות ברחבי
-        /// האפליקציה) - השם הקנוני הרגיל (כמו ZmanimCalendar.NameAlotHaShachar)
-        /// לזמן "רגיל", או Id ייחודי (ZmanDuplicateRow.Id) לשורת "זמן כפול".
-        /// **לא** משתנה גם אם למשתמש יש שם מותאם אישית לזמן הזה - כך ששינוי
-        /// שם לא "שובר" כללי התראה/נראות קיימים. לא מוצג למשתמש ישירות.
-        /// </summary>
+        /// <summary>שם קנוני, או ZmanDuplicateRow.Id בשורה כפולה. לא משתנה עם שם מותאם,
+        /// כדי שכללי התראה ונראות לא יישברו.</summary>
         public required string Key { get; init; }
 
         /// <summary>השם המוצג בפועל למשתמש (בלוח הזמנים, בהתראות) - השם הקנוני, או שם מותאם אישית אם הוגדר (ראו AppSettings.ZmanCustomizations/ZmanDuplicateRows).</summary>
         public required string DisplayName { get; init; }
 
-        /// <summary>
-        /// השם הקנוני "האמיתי" לצורך הכרזה קולית - תמיד שם הזמן הבסיסי
-        /// (למשל ZmanimCalendar.NameAlotHaShachar), **גם** לשורת "זמן כפול"
-        /// (ששני העותקים - הראשי והכפול - חולקים את אותו VoiceKey). הסיבה:
-        /// קובצי ההקראה הקוליים מוקלטים מראש לפי השם הקנוני בלבד - אין
-        /// הקלטה לשם מותאם אישית שהמשתמש הזין, אז אין דרך להשמיע אותו
-        /// בפועל; הפתרון הסביר היחיד הוא להמשיך ולהקריא את שם הזמן המקורי,
-        /// גם כששמו המוצג (DisplayName) שונה.
-        /// </summary>
+        /// <summary>תמיד השם הקנוני, גם בשורה כפולה: ההקלטות קיימות רק לשמות הקנוניים.</summary>
         public required string VoiceKey { get; init; }
 
         public DateTime? Time { get; init; }
@@ -62,17 +49,11 @@ namespace HebrewTaskbarWidget.Services
         };
     }
 
-    /// <summary>
-    /// שכבת החישוב ההלכתי: בונה את רשימת זמני היום לפי שיטת החישוב שנבחרה
-    /// (ההגדרות של כל שיטה ב-<see cref="ZmanimMethods"/>), עם ההתאמות של
-    /// המשתמש: שם ושיטה לכל זמן, שורות כפולות, הדלקת נרות, צאת הכוכבים
-    /// בדקות, ועיגול לחומרא. אינה פוסקת הלכה למעשה.
-    /// </summary>
+    /// <summary>זמני היום לפי השיטה שנבחרה (<see cref="ZmanimMethods"/>) עם ההתאמות של המשתמש.
+    /// אינה פוסקת הלכה למעשה.</summary>
     public static class ZmanimCalendar
     {
-        // שמות קבועים לכל זמן, כדי שגם פאנל ההגדרות (רשימת הזמנים להתראה)
-        // וגם שכבת החישוב עצמה ישתמשו באותן מחרוזות בדיוק (מונע חוסר-התאמה).
-        // השמות הם גם המפתחות השמורים בהגדרות - אסור לשנות שם קיים.
+        // השמות הם גם המפתחות השמורים בהגדרות: אסור לשנות שם קיים.
         public const string NameAlotHaShachar = "עלות השחר (16.1°)";
         public const string NameMisheyakir = "זמן טלית ותפילין";
         public const string NameNetz = "הנץ החמה";
@@ -103,31 +84,11 @@ namespace HebrewTaskbarWidget.Services
             NameCandleLighting, NameShkia, NameTzeitHakochavim, NameTzeitShabbat, NameRabbeinuTam,
         };
 
-        /// <summary>
-        /// זמנים שמופיעים מעצמם רק בימים שהם שייכים אליהם, בלי הגדרה ידנית
-        /// ובלי שורה ברשימות שבהגדרות: זמני החמץ בערב פסח, ורבנו תם במוצאי
-        /// שבת וחג (אם צאת השבת והחג מוצג).
-        /// </summary>
+        /// <summary>זמני החמץ מוצגים מעצמם בערב פסח, בלי הגדרה.</summary>
         public static bool IsShownAutomatically(string baseName) =>
-            baseName is NameSofZmanAchilatChametz or NameSofZmanBiurChametz or NameRabbeinuTam;
+            baseName is NameSofZmanAchilatChametz or NameSofZmanBiurChametz;
 
-        /// <summary>
-        /// לפי איזה זמן נקבע אם הזמן הזה מוצג (ראו AppSettings.IsZmanVisible):
-        /// בדרך כלל הזמן עצמו, רבנו תם לפי צאת השבת והחג, ו-null לזמני החמץ
-        /// (מוצגים תמיד).
-        /// </summary>
-        public static string? VisibilityKey(string zmanKey) => zmanKey switch
-        {
-            NameSofZmanAchilatChametz or NameSofZmanBiurChametz => null,
-            NameRabbeinuTam => NameTzeitShabbat,
-            _ => zmanKey,
-        };
-
-        /// <summary>
-        /// זמנים שהם "סוף" של משהו (או שמוקדם בהם מחמיר) - מעגלים אותם למטה.
-        /// כל השאר הם "התחלה" ומעוגלים למעלה. כך נוהגים אור החיים ועתים לבינה
-        /// (במצב "לחומרא").
-        /// </summary>
+        /// <summary>זמני סוף מעוגלים למטה וכל השאר למעלה, כמו אור החיים ועתים לבינה לחומרא.</summary>
         private static readonly HashSet<string> RoundDownNames = new()
         {
             NameAlotHaShachar,
@@ -137,21 +98,10 @@ namespace HebrewTaskbarWidget.Services
             NameChatzot, NameShkia, NameCandleLighting,
         };
 
-        /// <summary>
-        /// שם הזמן להצגה - גרסה "פשוטה" המקבלת רק את השם הקנוני (למשל
-        /// משורת כלל התראה, ZmanRuleRow.ZmanName) - משמשת בעיקר בתצוגות
-        /// "נסיון"/תצוגה מקדימה בפאנל ההגדרות, שאין להן גישה לישות ZmanEntry
-        /// המלאה (ולכן לא יכולות לשקף שם מותאם אישית, אם יש). לתצוגה אמיתית
-        /// (לוח הזמנים, התראה בפועל) יש להשתמש בעומס-היתר המקבל ZmanEntry.
-        /// </summary>
+        /// <summary>לתצוגה מקדימה בהגדרות, בלי ZmanEntry ולכן בלי שם מותאם.</summary>
         public static string GetPopupDisplayName(string canonicalName) => DefaultDisplayName(canonicalName);
 
-        /// <summary>
-        /// שם הזמן להצגה בלוח הזמנים (הפופ-אפ)/בהתראות בפועל - ה-DisplayName
-        /// של הערך, חוץ מ"עלות השחר" ו"רבנו תם" (כשלא הוגדר להם שם מותאם
-        /// אישית): הפירוט הטכני שבשם הקנוני (16.1°, 72 דקות) נכון רק לחלק
-        /// מהשיטות, ולכן מושמט בתצוגה היומיומית.
-        /// </summary>
+        /// <summary>בלי הפירוט שבשם הקנוני של עלות השחר ורבנו תם (16.1°, 72 דקות), שנכון רק לחלק מהשיטות.</summary>
         public static string GetPopupDisplayName(ZmanEntry entry)
         {
             if (entry.DisplayName == entry.Key)
@@ -165,31 +115,12 @@ namespace HebrewTaskbarWidget.Services
         private static string DefaultDisplayName(string canonicalName) => canonicalName switch
         {
             NameAlotHaShachar => "עלות השחר",
-            NameRabbeinuTam => "רבנו תם",
+            NameRabbeinuTam => "צאת השבת לפי רבינו תם",
             _ => canonicalName,
         };
 
-        /// <summary>
-        /// השם שמוצג בהגדרות ליד תיבת הסימון - השם הקנוני, אלא אם הפירוט
-        /// שבו לא מתאים לשיטה שנבחרה (למשל "16.1°", שלא נכון לאף אחד מהלוחות).
-        /// </summary>
-        public static string GetSettingsDisplayName(string canonicalName, ZmanCalculationMethod method)
-        {
-            bool canonicalDetailFits = canonicalName switch
-            {
-                NameAlotHaShachar => false,
-                NameRabbeinuTam => ZmanimMethods.Normalize(method) == ZmanCalculationMethod.ItimLeBina,
-                _ => true,
-            };
-
-            return canonicalDetailFits ? canonicalName : DefaultDisplayName(canonicalName);
-        }
-
-        /// <summary>
-        /// זמני היום לתאריך. forSettingsList = הרשימות שבהגדרות: כל הזמנים
-        /// שאפשר להגדיר (כולל הדלקת נרות וצאת השבת גם ביום חול), בלי הזמנים
-        /// שמופיעים מעצמם (ראו <see cref="IsShownAutomatically"/>).
-        /// </summary>
+        /// <summary>forSettingsList: כל הזמנים שאפשר להגדיר, גם הדלקת נרות וצאת שבת ביום חול,
+        /// בלי אלה שמופיעים מעצמם.</summary>
         public static IReadOnlyList<ZmanEntry> Calculate(
             DateTime date, GeoLocation location, ZmanimOptions options, bool forSettingsList = false)
         {
@@ -264,15 +195,10 @@ namespace HebrewTaskbarWidget.Services
                 // לזמנים שמופיעים מעצמם אין שורה בהגדרות, ולכן גם לא שורה כפולה.
                 if (!IsShownAutomatically(baseName) && duplicateByBase.TryGetValue(baseName, out ZmanDuplicateRow? dup))
                 {
-                    // "צאת הכוכבים" הכפול לא מקבל את הדריסה הידנית (דקות-אחרי-
-                    // שקיעה) - זו רלוונטית רק לשורה ה"ראשית", כדי שהכפילה תישאר
-                    // תמיד מבוססת-שיטה טהורה (אחרת שתי השורות היו יכולות לצאת
-                    // זהות, בניגוד לכל המטרה של הכפלה).
+                    // בלי הדריסה הידנית, אחרת השורה הכפולה יכולה לצאת זהה לראשית.
                     DateTime? duplicateTime = ResolveZmanTime(baseName, Times(dup.Method), tzeitMinutesAfterSunset: null, options.RoundLechumra);
 
-                    // VoiceKey = baseName גם כאן (לא dup.Id!) - אין הקלטה קולית
-                    // לשם מותאם אישית; שתי השורות (ראשית וכפולה) מקריאות את
-                    // אותו שם זמן בסיסי בפועל, ראו תיעוד ZmanEntry.VoiceKey.
+                    // VoiceKey = baseName: אין הקלטה לשם מותאם.
                     var duplicateEntry = new ZmanEntry { Key = dup.Id, DisplayName = dup.CustomName, VoiceKey = baseName, Time = duplicateTime };
 
                     // הראשון ברשימה - הזמן המוקדם יותר (אם שניהם ידועים).
@@ -289,12 +215,8 @@ namespace HebrewTaskbarWidget.Services
             return entries;
         }
 
-        /// <summary>
-        /// הדלקת נרות - רק בערבי שבת וחג (אלא אם forceInclude, לרשימות שבהגדרות).
-        /// לפני השקיעה של השיטה הכללית: בלוח - לפי מנהג העיר שבו (אם המשתמש
-        /// לא ביקש אחרת), ובשאר השיטות לפי מספר הדקות שבהגדרות. במוצאי שבת
-        /// שלפני חג ובליל יום טוב שני - אחרי צאת השבת, מאש קיימת.
-        /// </summary>
+        /// <summary>בערבי שבת וחג, לפני השקיעה: בלוח לפי מנהג העיר, אחרת לפי ההגדרות.
+        /// במוצאי שבת שלפני חג ובליל יו"ט שני: אחרי צאת השבת.</summary>
         private static void AddCandleLighting(
             List<ZmanEntry> entries, DateTime date, ZmanimOptions options, MethodTimes general,
             Dictionary<string, ZmanCustomization> customizationByBase, bool forceInclude)
@@ -344,10 +266,7 @@ namespace HebrewTaskbarWidget.Services
 
         private static DateTime? ResolveZmanTime(string baseName, MethodTimes times, int? tzeitMinutesAfterSunset, bool roundLechumra)
         {
-            // "צאת הכוכבים": אם המשתמש הגדיר "דקות אחרי השקיעה" מפורש (ראו
-            // AppSettings.TzeitHakochavimMinutesAfterSunset) - זה מה שמוצג,
-            // במקום החישוב מבוסס-השיטה. משפיע רק על הזמן *המוצג* - לא על
-            // זמנים אחרים (כמו סוף זמן ק"ש מג"א), שממשיכים להתבסס על השיטה.
+            // דקות מפורשות אחרי השקיעה משפיעות רק על הזמן המוצג, לא על זמני המג"א.
             if (baseName == NameTzeitHakochavim && tzeitMinutesAfterSunset.HasValue)
             {
                 DateTime? shkia = times.Times.GetValueOrDefault(NameShkia);

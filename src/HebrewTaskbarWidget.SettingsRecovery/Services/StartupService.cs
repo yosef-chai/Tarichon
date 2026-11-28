@@ -3,11 +3,7 @@ using Microsoft.Win32;
 
 namespace HebrewTaskbarWidget.Services
 {
-    /// <summary>
-    /// מפעיל/מבטל הפעלה אוטומטית עם עליית Windows, באמצעות מפתח ה-Run
-    /// הרגיל של המשתמש הנוכחי בלבד (HKCU) - אינו דורש הרשאות מנהל, ומשפיע
-    /// רק על המשתמש המחובר כרגע (לא על כל המשתמשים במחשב).
-    /// </summary>
+    /// <summary>הפעלה עם Windows דרך מפתח ה-Run של HKCU: בלי הרשאות מנהל, למשתמש הנוכחי בלבד.</summary>
     public static class StartupService
     {
         private const string DefaultRunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -19,11 +15,7 @@ namespace HebrewTaskbarWidget.Services
 
         private static string RunKeyPath => RunKeyPathOverride ?? DefaultRunKeyPath;
 
-        /// <summary>
-        /// דגל שורת-פקודה שנוסף להפעלה האוטומטית (ולה בלבד) - מאפשר לתוכנה
-        /// לזהות בזמן ריצה שהיא עולה כחלק מעליית Windows עצמה, ולא הופעלה
-        /// ידנית ע"י המשתמש (למשל לחיצה כפולה על קובץ ההרצה). ראו IsAutoStartLaunch.
-        /// </summary>
+        /// <summary>נוסף רק להפעלה האוטומטית, כדי לזהות עלייה עם Windows (ראו IsAutoStartLaunch).</summary>
         public const string AutoStartArgument = "--autostart";
 
         /// <summary>
@@ -60,9 +52,7 @@ namespace HebrewTaskbarWidget.Services
 
             if (enabled)
             {
-                // מוקף במרכאות כדי לתמוך בנתיבים עם רווחים, ועם דגל ה"הפעלה
-                // אוטומטית" שמוסיפים רק כאן (הפעלה ידנית של קובץ ה-exe לעולם
-                // לא כוללת אותו).
+                // מרכאות בשביל נתיבים עם רווחים.
                 key.SetValue(ValueName, $"\"{ExecutablePath}\" {AutoStartArgument}", RegistryValueKind.String);
             }
             else

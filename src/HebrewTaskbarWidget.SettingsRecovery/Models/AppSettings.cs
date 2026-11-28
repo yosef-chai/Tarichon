@@ -17,12 +17,7 @@ namespace HebrewTaskbarWidget.Models
     /// </summary>
     public enum WidgetPositionMode
     {
-        /// <summary>
-        /// ברירת המחדל: צמוד לכפתור "^" (הצג סמלים מוסתרים) במגש המערכת -
-        /// בדיוק כמו BatteryBar. נע אוטומטית יחד עם הכפתור כשמראים/מסתירים
-        /// סמלים (הכפתור עצמו זז כשאזור הסמלים הגלויים מתרחב/מתכווץ), כי
-        /// המיקום נבדק ומעודכן מחדש כל חצי שנייה (ראו UpdatePosition).
-        /// </summary>
+        /// <summary>ברירת המחדל: צמוד לכפתור "^" במגש וזז איתו, כי המיקום נבדק כל חצי שנייה.</summary>
         ChevronAttached,
 
         /// <summary>מרחק קבוע (בפיקסלים) מקצה שורת המשימות (ימין/שמאל), בתוך גובה שורת המשימות עצמה - ללא תלות במיקום הכפתור/השעון.</summary>
@@ -56,14 +51,8 @@ namespace HebrewTaskbarWidget.Models
         Custom,
     }
 
-    /// <summary>
-    /// היכן ההודעה הצפה (ToastNotificationWindow) תוצג על המסך.
-    /// AboveWidget (ברירת המחדל) - עוקבת אחרי מיקומו האמיתי הנוכחי של
-    /// הוידג'ט על המסך, בין אם הוא נגרר למקום מותאם אישית ובין אם הוא
-    /// בהיצמדות אוטומטית לכפתור "^"; שאר האפשרויות (Center/TopLeft/וכו')
-    /// קבועות ביחס למסך כולו, בדיוק כמו OverlayPosition, ולא תלויות במיקום
-    /// הוידג'ט בכלל.
-    /// </summary>
+    /// <summary>מיקום ההודעה הצפה. AboveWidget עוקב אחרי מיקום הוידג'ט בפועל;
+    /// השאר קבועים ביחס למסך, כמו OverlayPosition.</summary>
     public enum ToastPositionMode
     {
         AboveWidget,
@@ -88,14 +77,18 @@ namespace HebrewTaskbarWidget.Models
         AtTzeitHakochavim,
     }
 
+    /// <summary>תצוגת לוח השנה בלוח הזמנים. Both: רשת לועזית ומתחת לכל יום היום העברי.</summary>
+    public enum CalendarDisplayMode
+    {
+        Both,
+        Hebrew,
+        Gregorian,
+    }
+
     /// <summary>איך לוח הזמנים (ZmanimPopup) ממוקם אופקית ביחס לוידג'ט כשהוא נפתח.</summary>
     public enum ZmanimPopupAlignment
     {
-        /// <summary>
-        /// ברירת המחדל: בדרך כלל ממורכז מעל הוידג'ט - אך אם הוידג'ט צמוד
-        /// לקצה מסך (ימין/שמאל), מיושר לקו אחד עם אותו קצה במקום. ראו
-        /// MainWindow._cachedEdgeSnapAlignment.
-        /// </summary>
+        /// <summary>ממורכז מעל הוידג'ט, ומיושר לקצה כשהוידג'ט צמוד לקצה מסך.</summary>
         Auto,
 
         /// <summary>ממורכז מעל הוידג'ט - תמיד, ללא תלות במיקום הוידג'ט.</summary>
@@ -108,13 +101,8 @@ namespace HebrewTaskbarWidget.Models
         LeftEdge,
     }
 
-    /// <summary>
-    /// התאמה אישית (גופן/גודל/צבע) לפריט בודד בתצוגה החופשית מעל שולחן
-    /// העבודה - חלק מ"הגדרות מתקדמות" (מתקפל, סגור כברירת מחדל). כאשר
-    /// UseCustomStyle = false (ברירת המחדל), הפריט משתמש בגופן/גודל/צבע
-    /// המשותפים של כל התצוגה (OverlayFontFamilyName/OverlayFontSize/
-    /// OverlayTextColorHex) - בדיוק כמו ההתנהגות הקודמת, לפני התוספת הזו.
-    /// </summary>
+    /// <summary>גופן, גודל וצבע לפריט בודד בתצוגת שולחן העבודה.
+    /// כש-UseCustomStyle כבוי, הפריט משתמש בהגדרות המשותפות של התצוגה.</summary>
     public sealed class OverlayItemStyle
     {
         public bool UseCustomStyle { get; set; } = false;
@@ -123,15 +111,8 @@ namespace HebrewTaskbarWidget.Models
         public string ColorHex { get; set; } = "#FFFFFF";
     }
 
-    /// <summary>
-    /// שלוש אפשרויות לניהול הפעלה מחדש אוטומטית של Explorer בעליית התוכנה
-    /// (רלוונטי רק כאשר גם ההסתרה החיה וגם "צמצום הרווח הריק" מופעלים -
-    /// ראו MainWindow.MainWindow_ContentRendered ו-WindowsClockVisibilityService).
-    /// בכל שלושת המצבים ממשיך לפעול אותו "זיהוי חכם" הקיים כבר (IsAutoStartLaunch
-    /// / NeedsExplorerRestart) - כלומר לעולם לא מפעילים מחדש (ולא שואלים) אם
-    /// זה בכלל לא נחוץ (למשל Explorer כבר עלה מחדש מאז, או שהתוכנה עצמה
-    /// עולה כחלק מעליית Windows).
-    /// </summary>
+    /// <summary>הפעלה מחדש של Explorer בעליית התוכנה, כשההסתרה וצמצום הרווח פעילים.
+    /// בכל המצבים לא מפעילים מחדש אם NeedsExplorerRestart אומר שאין צורך.</summary>
     public enum ExplorerAutoLaunchMode
     {
         /// <summary>ברירת המחדל: כשנדרשת הפעלה מחדש, שואלים אישור מהמשתמש בכל פעם.</summary>
@@ -157,11 +138,7 @@ namespace HebrewTaskbarWidget.Models
         CustomFile,
     }
 
-    /// <summary>
-    /// הגדרת התראה עבור זמן הלכתי בודד, כפי שמוצג בשורה המתאימה בלשונית
-    /// "התראות" (הרשימה הראשית - זמן, האם מופעל, כמה דקות לפני, וצליל מיוחד
-    /// אופציונלי לזמן הזה בלבד שגובר על הצליל הכללי).
-    /// </summary>
+    /// <summary>התראה לזמן בודד ברשימה הראשית בלשונית "התראות".</summary>
     public sealed class ZmanNotificationRule
     {
         public string ZmanName { get; set; } = string.Empty;
@@ -178,16 +155,8 @@ namespace HebrewTaskbarWidget.Models
         public bool SoundOverrideUseVoice { get; set; } = false;
     }
 
-    /// <summary>
-    /// התאמה אישית לזמן בודד (נערכת מהחלונית הקטנה שנפתחת בלחיצה על שם
-    /// הזמן ב"אילו זמנים להציג", לשונית "מיקום וזמנים") - שם מותאם אישית
-    /// ו/או שיטת חישוב שונה מהשיטה הכללית (AppSettings.DefaultZmanCalculationMethod).
-    /// מפתח: BaseZmanName - השם הקנוני של הזמן (כמו ZmanimCalendar.NameAlotHaShachar),
-    /// **לא** משתנה גם אם CustomName מוגדר - כל שאר האפליקציה (כללי התראה,
-    /// רשימת "אילו זמנים להציג", HebrewDayRolloverService) ממשיכה להתייחס
-    /// לזמן לפי השם הקנוני שלו; רק התצוגה בפועל (בלוח הזמנים, בהתראות)
-    /// מציגה את CustomName אם הוגדר - ראו ZmanEntry.Key מול ZmanEntry.DisplayName.
-    /// </summary>
+    /// <summary>שם מותאם ו/או שיטת חישוב לזמן בודד. BaseZmanName הוא השם הקנוני
+    /// ושאר הקוד מתייחס אליו; CustomName משמש רק לתצוגה.</summary>
     public sealed class ZmanCustomization
     {
         public string BaseZmanName { get; set; } = string.Empty;
@@ -199,14 +168,8 @@ namespace HebrewTaskbarWidget.Models
         public ZmanCalculationMethod? MethodOverride { get; set; }
     }
 
-    /// <summary>
-    /// שורת "זמן כפול" - אותו זמן בסיסי (BaseZmanName) מוצג פעם נוספת ברשימה,
-    /// עם שיטת חישוב שונה מהשורה ה"ראשית" של אותו זמן (ולכן חייב שם מותאם
-    /// אישית משלו, כדי להבדיל בין השתיים ברשימה/בהתראות) - ראו "הוסף שורת
-    /// זמן כפולה" בחלונית עריכת הזמן. Id הוא המפתח היציב לזיהוי השורה הזו
-    /// (ראו ZmanEntry.Key) - לא תלוי בשם המוצג, כדי ששינוי שם לא "ישבור"
-    /// כללי התראה/נראות קיימים עבורה.
-    /// </summary>
+    /// <summary>אותו זמן בסיסי פעם נוספת בשיטת חישוב אחרת, עם שם משלו.
+    /// Id הוא המפתח היציב, כדי ששינוי שם לא ישבור כללי התראה ונראות.</summary>
     public sealed class ZmanDuplicateRow
     {
         public string Id { get; set; } = Guid.NewGuid().ToString("N");
@@ -215,11 +178,7 @@ namespace HebrewTaskbarWidget.Models
         public ZmanCalculationMethod Method { get; set; }
     }
 
-    /// <summary>
-    /// כלל התראה "מתקדם" - מאפשר כמה התראות במקביל על אותו זמן (למשל 40,
-    /// 30 ו-5 דקות לפני אותו זמן), כל אחד עם הגדרות תצוגה/צליל עצמאיות
-    /// לגמרי משלו (ולא תלוי בהגדרה הכללית או ברשימה הראשית).
-    /// </summary>
+    /// <summary>כמה התראות על אותו זמן (למשל 40, 30 ו-5 דקות לפני), כל אחת עם הגדרות משלה.</summary>
     public sealed class AdvancedNotificationRule
     {
         public string Id { get; set; } = Guid.NewGuid().ToString("N");
@@ -230,9 +189,6 @@ namespace HebrewTaskbarWidget.Models
 
         /// <summary>כמה שניות ההודעה הצפה של ההתראה הזו תוצג לפני שהיא נעלמת אוטומטית.</summary>
         public double ToastDurationSeconds { get; set; } = 15.0;
-
-        /// <summary>רקע ההודעה הצפה של ההתראה הזו - כהה (ברירת מחדל) או בהיר.</summary>
-        public bool ToastDarkBackground { get; set; } = true;
 
         public bool PlaySound { get; set; } = false;
 
@@ -265,20 +221,12 @@ namespace HebrewTaskbarWidget.Models
         /// </summary>
         Mga72Zmaniyos,
 
-        /// <summary>
-        /// לוח אור החיים (ישיבת אור החיים, לפי הוראות הרב עובדיה יוסף): בלי
-        /// מעלות כלל. הכל בשעות זמניות של היום מהנץ עד השקיעה מהגובה - עלות
-        /// השחר 72 דקות זמניות, צאת הכוכבים 13.5 דקות זמניות, רבנו תם 72
-        /// דקות זמניות.
-        /// </summary>
+        /// <summary>לוח אור החיים: בלי מעלות, הכל בשעות זמניות מהנץ עד השקיעה מהגובה.
+        /// עלות השחר 72 דקות זמניות, צאת הכוכבים 13.5, רבנו תם 72.</summary>
         OrHaChaim,
 
-        /// <summary>
-        /// לוח עתים לבינה (הרב דניאל גלויברמן): עלות השחר ויום המג"א לפי 90
-        /// דקות במעלות (72 בחו"ל), שעות זמניות מהנץ והשקיעה המישוריים, צאת
-        /// הכוכבים 18 דקות במעלות, צאת שבת 8.5°, והגדרות שקיעה והדלקת נרות לפי
-        /// עיר.
-        /// </summary>
+        /// <summary>לוח עתים לבינה: עלות השחר ויום המג"א 90 דקות במעלות (72 בחו"ל), שעות זמניות מהמישור,
+        /// צאת הכוכבים 18 דקות במעלות, צאת שבת 8.5°, שקיעה והדלקת נרות לפי עיר.</summary>
         ItimLeBina,
     }
 
@@ -289,7 +237,7 @@ namespace HebrewTaskbarWidget.Models
     public sealed class AppSettings
     {
         // --- הוידג'ט בשורת המשימות ---
-        /// <summary>מתג-על: האם להציג את הוידג'ט בכלל בשורת המשימות. ברירת מחדל: מוצג. כשכבוי, שאר התוכנה (למשל התראות זמנים) ממשיכה לפעול כרגיל - רק התצוגה החזותית מוסתרת.</summary>
+        /// <summary>כשכבוי רק התצוגה מוסתרת; ההתראות ממשיכות לפעול.</summary>
         public bool ShowWidget { get; set; } = true;
         public WidgetPositionMode PositionMode { get; set; } = WidgetPositionMode.ChevronAttached;
         /// <summary>איך לוח הזמנים ממוקם אופקית ביחס לוידג'ט כשהוא נפתח (מיקום וזמנים, לשונית "כללי").</summary>
@@ -310,13 +258,7 @@ namespace HebrewTaskbarWidget.Models
         public double? FreeDragLeft { get; set; }
         public double? FreeDragTop { get; set; }
 
-        /// <summary>
-        /// ShowTopLine/ShowBottomLine/SwapLineOrder: אין יותר UI לעריכה
-        /// בפאנל ההגדרות (הוסר לגמרי - "שורות מוצגות" בלשונית "וידג'ט") -
-        /// נשארו רק כערכי-נתונים לתאימות לאחור (למשל למי ששינה אותם לפני
-        /// ההסרה). ברירת המחדל (שתי השורות מוצגות, בסדר הרגיל) היא היחידה
-        /// שבפועל ניתנת להשגה כרגע דרך הממשק.
-        /// </summary>
+        /// <summary>ShowTopLine/ShowBottomLine/SwapLineOrder: אין להם UI, נשארו לתאימות לאחור.</summary>
         public bool ShowTopLine { get; set; } = true;
         public bool ShowBottomLine { get; set; } = true;
         public bool SwapLineOrder { get; set; } = false;
@@ -326,17 +268,11 @@ namespace HebrewTaskbarWidget.Models
         public bool UseCustomTextColor { get; set; } = false;
         public string CustomTextColorHex { get; set; } = "#FFFFFF";
 
-        // --- מראה פאנל ההגדרות עצמו (לא קשור לצבע קוביית הוידג'ט) ---
-        // ברירת המחדל: רקע בהיר, כדי שכל השורות/הלשוניות יהיו קריאות בבירור.
-        // ניתן לעבור לרקע כהה ולבחור צבע מותאם אישית עבורו.
-        public bool SettingsPanelDarkMode { get; set; } = false;
-        public string SettingsPanelDarkColorHex { get; set; } = "#1B1C1F";
-
         // --- הפעלה אוטומטית עם עליית Windows ---
         public bool StartWithWindows { get; set; } = true;
 
         // --- עדכוני תוכנה (GitHub Releases) ---
-        /// <summary>האם לבדוק אוטומטית פעם ביום אם קיימת גרסה חדשה (בשקט, ברקע).</summary>
+        /// <summary>בדיקה שקטה פעם ביום אם יש גרסה חדשה.</summary>
         public bool CheckForUpdates { get; set; } = true;
         /// <summary>מתי בוצעה בדיקת העדכונים האחרונה (UTC) - null אם עדיין לא בוצעה בדיקה מעולם.</summary>
         public DateTime? LastUpdateCheckUtc { get; set; }
@@ -350,40 +286,21 @@ namespace HebrewTaskbarWidget.Models
         /// <summary>כאשר גם ההסתרה החיה וגם צמצום הרווח מופעלים - כיצד לנהוג לגבי הפעלה מחדש של Explorer בכל עליית התוכנה: שאל בכל פעם (ברירת המחדל) / לעולם אל תשאל / הפעל אוטומטית תמיד. ראו ExplorerAutoLaunchMode.</summary>
         public ExplorerAutoLaunchMode ExplorerAutoLaunchMode { get; set; } = ExplorerAutoLaunchMode.AskEachTime;
 
-        /// <summary>
-        /// שדה ישן/מיושן - נשמר אך ורק לצורך מיגרציה חד-פעמית (ראו
-        /// SettingsService.Load) מקובצי הגדרות שנשמרו לפני שהוחלף בתפריט
-        /// התלת-מצבי ExplorerAutoLaunchMode למעלה. אין להשתמש בו בקוד חדש.
-        /// </summary>
+        /// <summary>מיושן: נשאר רק למיגרציה ב-SettingsService.Load ל-ExplorerAutoLaunchMode.</summary>
         public bool? AutoRestartExplorerOnLaunch { get; set; }
 
-        /// <summary>
-        /// זמן העלייה (UTC) של תהליך explorer.exe שהיה פעיל בפעם האחרונה
-        /// שהתוכנה בדקה/ביצעה הפעלה מחדש שלו - משמש לזיהוי חכם אם Explorer
-        /// כבר עלה מחדש מאז (בעצמו, למשל בעקבות הפעלה מחדש של המחשב, או
-        /// הפעלה מחדש ידנית) - ואם כן, אין צורך להפעיל אותו מחדש שוב, כי
-        /// הוא כבר קרא את ערך המדיניות (HideClock) בעלייתו החדשה. ראו
-        /// Services/WindowsClockVisibilityService.NeedsExplorerRestart.
-        /// </summary>
+        /// <summary>זמן העלייה (UTC) של explorer.exe בבדיקה האחרונה. אם Explorer עלה מחדש מאז,
+        /// הוא כבר קרא את HideClock ואין צורך להפעיל אותו שוב.</summary>
         public DateTime? LastKnownExplorerStartTimeUtc { get; set; }
 
-        // --- שעון/תאריך לועזי המשולב בתוך הוידג'ט עצמו (מחקה את התצוגה
-        // המקורית של Windows), לצד השורות העבריות - זמין תמיד, ללא תלות
-        // בהצלחת ההסתרה של התצוגה המקורית. ---
+        // --- שעון ותאריך לועזי בתוך הוידג'ט, בלי תלות בהסתרת השעון של Windows ---
         public bool ShowGregorianClock { get; set; } = false;
         /// <summary>לאיזה צד ממוקם השעון הלועזי ביחס לשורות העבריות (בתפיסה חזותית).</summary>
         public WidgetAttachSide GregorianClockSide { get; set; } = WidgetAttachSide.Left;
         /// <summary>האם להציג קו מפריד דק בין התאריך העברי לתאריך/שעון הלועזי. ברירת מחדל: כן.</summary>
         public bool ShowGregorianSeparator { get; set; } = true;
-        /// <summary>
-        /// פורמט תצוגת התאריך הלועזי (בוידג'ט) - תבנית .NET DateTime סטנדרטית
-        /// (ראו אפשרויות ב-SettingsWindow.xaml, GregorianDateFormatComboBox).
-        /// ברירת המחדל "dd/MM/yyyy" מציגה למשל "05/08/2026" (עם אפסים
-        /// מובילים) - בניגוד לפורמט "d" הקצר של האזור (Region) שהיה בשימוש
-        /// קודם, שיכול להיראות שונה מאוד בין אזורים (כולל בלי אפסים
-        /// מובילים, למשל "5.8.2026"). תמיד מיושם עם AppTimeService.GregorianDisplayCulture
-        /// (לוח שנה לועזי נעול) - ראו הערה מפורטת שם.
-        /// </summary>
+        /// <summary>תבנית DateTime לתאריך הלועזי, תמיד עם AppTimeService.GregorianDisplayCulture.
+        /// "dd/MM/yyyy" ולא "d" של האזור, שנראה שונה בין אזורים.</summary>
         public string GregorianDateFormat { get; set; } = "dd/MM/yyyy";
 
 
@@ -398,7 +315,7 @@ namespace HebrewTaskbarWidget.Models
         /// <summary>לוח ארץ ישראל או חו"ל, מנהג פורים, ואילו סוגי מועדים להציג - ראו Services/HolidayCalendar.</summary>
         public HolidaySettings Holidays { get; set; } = new();
 
-        // --- רקע קוביית הוידג'ט (ברירת מחדל: שקוף לגמרי, כמו קודם) ---
+        // --- רקע קוביית הוידג'ט (ברירת מחדל: שקוף) ---
         public bool UseCustomBackgroundColor { get; set; } = false;
         public string WidgetBackgroundColorHex { get; set; } = "#202020";
         /// <summary>שקיפות הרקע: 0 = שקוף לגמרי, 1 = אטום לגמרי.</summary>
@@ -419,14 +336,8 @@ namespace HebrewTaskbarWidget.Models
         /// <summary>כמה דקות לפני השקיעה זמן "הדלקת נרות" (מוצג רק בערבי שבת וחג - ראו HolidayCalendar.GetCandleLighting).</summary>
         public int CandleLightingMinutesBeforeSunset { get; set; } = 40;
 
-        /// <summary>
-        /// כמה דקות אחרי השקיעה זמן "צאת הכוכבים" - null (ברירת המחדל) פירושו
-        /// להמשיך להשתמש בחישוב המבוסס-מעלות הרגיל (8.5°, ראו ZmanimCalendar) -
-        /// רק אם המשתמש הזין ערך מפורש בהגדרות ("מיקום וזמנים"), הוא זה
-        /// שמוצג במקום. משפיע רק על הזמן *המוצג* בשם הזה - לא על חישובים
-        /// פנימיים אחרים (כמו סוף זמן ק"ש/תפילה מג"א), שממשיכים תמיד
-        /// להתבסס על החישוב המבוסס-מעלות המקורי.
-        /// </summary>
+        /// <summary>דקות אחרי השקיעה לצאת הכוכבים המוצג; null = לפי מעלות (8.5°).
+        /// לא משפיע על חישובים פנימיים כמו זמני המג"א.</summary>
         public int? TzeitHakochavimMinutesAfterSunset { get; set; }
 
         /// <summary>
@@ -441,11 +352,8 @@ namespace HebrewTaskbarWidget.Models
         /// </summary>
         public bool CandleLightingByLuach { get; set; } = true;
 
-        /// <summary>
-        /// true = עיגול כל זמן לדקה לחומרא, כמו בלוחות: זמן שהוא סוף (ק"ש,
-        /// תפילה, שקיעה) יורד לדקה שלמה, וזמן שהוא התחלה (הנץ, מנחה, צאת
-        /// הכוכבים) עולה לדקה הבאה. false = עיגול לדקה הקרובה.
-        /// </summary>
+        /// <summary>עיגול לחומרא כמו בלוחות: זמן סוף יורד לדקה שלמה, זמן התחלה עולה לדקה הבאה.
+        /// false = עיגול לדקה הקרובה.</summary>
         public bool RoundZmanimLechumra { get; set; } = true;
 
         /// <summary>התאמות אישיות (שם/שיטת חישוב) לזמנים בודדים - ראו ZmanCustomization.</summary>
@@ -454,29 +362,18 @@ namespace HebrewTaskbarWidget.Models
         /// <summary>שורות "זמן כפול" - ראו ZmanDuplicateRow.</summary>
         public List<ZmanDuplicateRow> ZmanDuplicateRows { get; set; } = new();
 
-        /// <summary>
-        /// אילו זמנים (מתוך ZmanimCalendar.AllZmanNames) יוצגו בלוח הזמנים
-        /// (הפופ-אפ) וברשימות הבחירה בלשונית התראות - null = כולם מוצגים
-        /// (ברירת המחדל בפועל; לא ממלאים רשימה מפורשת של "הכל" כדי שזמנים
-        /// חדשים שיתווספו בעתיד יופיעו אוטומטית, בלי לדרוש עדכון הגדרות קיימות).
-        /// </summary>
+        /// <summary>הזמנים שמוצגים בלוח ובלשונית ההתראות. null = כולם, כדי שזמנים חדשים יופיעו בלי עדכון הגדרות.</summary>
         public List<string>? VisibleZmanNames { get; set; }
 
-        /// <summary>
-        /// האם זמן נתון (לפי ה-Key הקנוני שלו - ראו ZmanEntry.Key) מוגדר להצגה -
-        /// כברירת מחדל (VisibleZmanNames == null) כולם מוצגים. שורות "זמן כפול"
-        /// (ZmanDuplicateRows) נשלטות בדיוק כמו כל שורה אחרת, לפי ה-Id הייחודי
-        /// שלהן. זמני החמץ מוצגים תמיד (רק בערב פסח), ורבנו תם מוצג יחד עם צאת
-        /// השבת והחג - ראו ZmanimCalendar.VisibilityKey.
-        /// </summary>
-        public bool IsZmanVisible(string zmanKey)
-        {
-            string? key = Services.ZmanimCalendar.VisibilityKey(zmanKey);
-            return key is null || VisibleZmanNames is null || VisibleZmanNames.Contains(key);
-        }
+        /// <summary>false בקובץ ישן, שבו רבינו תם הוצג יחד עם צאת השבת (ראו SettingsService).</summary>
+        public bool RabbeinuTamSeparate { get; set; }
+
+        /// <summary>לפי ה-Key הקנוני (או Id של שורה כפולה). זמני החמץ מוצגים תמיד.</summary>
+        public bool IsZmanVisible(string zmanKey) =>
+            VisibleZmanNames is null || Services.ZmanimCalendar.IsShownAutomatically(zmanKey) || VisibleZmanNames.Contains(zmanKey);
 
         // --- תאריך ושעה (ראו Services/AppTimeService) ---
-        /// <summary>אם מופעל, "עכשיו" בכל האפליקציה נלקח מהתאריך/שעה הידניים למטה (עם המשך זרימת זמן טבעית מרגע ההגדרה) ולא מהתאריך/שעה של המחשב.</summary>
+        /// <summary>"עכשיו" נלקח מהתאריך והשעה הידניים, וממשיך לזרום מרגע ההגדרה.</summary>
         public bool UseManualDateTime { get; set; } = false;
         /// <summary>התאריך/שעה שנקבעו ידנית (Ticks, DateTimeKind.Unspecified) - "עוגן" שממנו הזמן ממשיך לזרום קדימה כרגיל.</summary>
         public long ManualDateTimeBaseTicks { get; set; }
@@ -508,9 +405,6 @@ namespace HebrewTaskbarWidget.Models
         /// <summary>כמה דקות "הנודניק" (כפתור הפעמון בהודעה הצפה) דוחה את התזכורת קדימה.</summary>
         public int SnoozeDurationMinutes { get; set; } = 2;
 
-        /// <summary>רקע ההודעה הצפה - כהה (ברירת מחדל) או בהיר.</summary>
-        public bool NotificationToastDarkBackground { get; set; } = true;
-
         /// <summary>היכן ההודעה הצפה תוצג על המסך - ראו ToastPositionMode.</summary>
         public ToastPositionMode NotificationToastPositionMode { get; set; } = ToastPositionMode.AboveWidget;
 
@@ -535,11 +429,7 @@ namespace HebrewTaskbarWidget.Models
         /// <summary>שם תיקיית ערכת הקול הנבחרת (תת-תיקייה בתוך VoiceAnnouncements, למשל "קול-א") - רלוונטי רק כאשר NotificationSoundSource = Voice. null = לא נבחרה ערכה (אין הכרזה קולית).</summary>
         public string? NotificationVoiceKitFolderName { get; set; }
 
-        /// <summary>
-        /// רשימת ההגדרות הראשית, שורה לכל זמן הלכתי אפשרי: האם מופעל, כמה
-        /// דקות לפני יתריע, וצליל מיוחד אופציונלי לזמן הזה בלבד. כברירת
-        /// מחדל, 4 הזמנים הנפוצים ביותר מופעלים עם 10 דקות לפני.
-        /// </summary>
+        /// <summary>שורה לכל זמן. כברירת מחדל 4 הזמנים הנפוצים מופעלים, 10 דקות לפני.</summary>
         public List<ZmanNotificationRule> ZmanNotificationRules { get; set; } = new()
         {
             new() { ZmanName = HebrewTaskbarWidget.Services.ZmanimCalendar.NameNetz, Enabled = true, MinutesBefore = 10 },
@@ -548,19 +438,15 @@ namespace HebrewTaskbarWidget.Models
             new() { ZmanName = HebrewTaskbarWidget.Services.ZmanimCalendar.NameTzeitHakochavim, Enabled = true, MinutesBefore = 10 },
         };
 
-        /// <summary>
-        /// "הגדרות מתקדמות": כללי התראה נוספים, עצמאיים לגמרי מהרשימה
-        /// הראשית - מאפשרים כמה התראות במקביל על אותו זמן (למשל 40, 30
-        /// ו-5 דקות לפני אותו זמן), כל אחד עם הגדרות תצוגה/צליל משלו.
-        /// </summary>
+        /// <summary>כללים מתקדמים, עצמאיים מהרשימה הראשית.</summary>
         public List<AdvancedNotificationRule> AdvancedNotificationRules { get; set; } = new();
 
         // --- לוח הזמנים (ZmanimPopup) ---
-        /// <summary>true (ברירת מחדל) = רקע כהה; false = רקע בהיר. מוחלף ע"י הכפתור שמש/ירח שליד סמל ההגדרות בלוח הזמנים.</summary>
-        public bool ZmanimPopupDarkMode { get; set; } = true;
+        /// <summary>תצוגת לוח השנה בלוח הזמנים: עברי ולועזי יחד, עברי בלבד או לועזי בלבד.</summary>
+        public CalendarDisplayMode ZmanimPopupCalendarMode { get; set; } = CalendarDisplayMode.Both;
 
-        /// <summary>true = בורר התאריך בלוח הזמנים נפתח בלוח הלועזי; false (ברירת מחדל) = בלוח העברי.</summary>
-        public bool ZmanimPopupCalendarGregorian { get; set; } = false;
+        /// <summary>האם רשימת זמני היום פתוחה בלוח הזמנים (כפתור ההרחבה בכותרת).</summary>
+        public bool ZmanimPopupZmanimExpanded { get; set; } = true;
 
         // --- תצוגה חופשית מעל שולחן העבודה ---
         public bool OverlayEnabled { get; set; } = false;
@@ -578,26 +464,16 @@ namespace HebrewTaskbarWidget.Models
         public string OverlayTextColorHex { get; set; } = "#FFFFFF";
         public bool OverlayAlwaysOnTop { get; set; } = false;
 
-        // --- תצוגה חופשית: הגדרות מתקדמות (מתקפל, סגור כברירת מחדל) -
-        // התאמה אישית נפרדת (גופן/גודל/צבע) לכל אחד מ-4 הפריטים המוצגים.
-        // כברירת מחדל כולם UseCustomStyle=false, כלומר משתמשים בגופן/גודל/
-        // צבע המשותפים למעלה - בדיוק כמו ההתנהגות לפני התוספת הזו.
+        // --- תצוגה חופשית: עיצוב נפרד לכל פריט (כבוי כברירת מחדל) ---
         public OverlayItemStyle OverlayTimeStyle { get; set; } = new();
-        // "יום ופרשת שבוע" ו"תאריך לועזי": ברירת המחדל של גודל הטקסט
-        // (בעת הפעלת "התאמה אישית לפריט זה") היא 20 ו-19 בהתאמה - נקבע
-        // במפורש כאן, ולא רק דרך ברירת המחדל הכללית (26) של OverlayItemStyle.
+        // ברירות מחדל משלהם לגודל (20 ו-19), לא 26 של OverlayItemStyle.
         public OverlayItemStyle OverlayGregorianDateStyle { get; set; } = new() { FontSize = 19.0 };
         public OverlayItemStyle OverlayHebrewDateStyle { get; set; } = new();
         public OverlayItemStyle OverlayDayParashaStyle { get; set; } = new() { FontSize = 20.0 };
         public OverlayItemStyle OverlayHolidayStyle { get; set; } = new();
 
-        /// <summary>
-        /// סדר הצגת הפריטים בתצוגה החופשית מעל שולחן העבודה (מי מוצג מעל מי,
-        /// מלמעלה למטה) - חלק מ"הגדרות מתקדמות". המפתחות התקינים הם בדיוק:
-        /// "DayParasha", "Holiday", "HebrewDate", "GregorianDate", "Time".
-        /// פריט שלא מופיע ברשימה (למשל בהגדרות ישנות שנשמרו לפני התוספת) יתווסף
-        /// בסוף אוטומטית - ראו DesktopOverlayWindow.ApplyItemOrder.
-        /// </summary>
+        /// <summary>סדר הפריטים מלמעלה למטה: DayParasha, Holiday, HebrewDate, GregorianDate, Time.
+        /// פריט חסר מתווסף בסוף (DesktopOverlayWindow.ApplyItemOrder).</summary>
         public List<string> OverlayItemOrder { get; set; } = new()
         {
             "Time", "DayParasha", "HebrewDate", "GregorianDate", "Holiday",

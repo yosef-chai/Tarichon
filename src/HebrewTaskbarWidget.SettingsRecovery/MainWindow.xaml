@@ -1,82 +1,51 @@
 <Window x:Class="HebrewTaskbarWidget.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="תאריכון"
-        Icon="Assets/app.ico"
-        FlowDirection="RightToLeft"
-        WindowStyle="None"
-        AllowsTransparency="True"
-        Background="Transparent"
-        ShowInTaskbar="False"
-        ResizeMode="NoResize"
-        Topmost="True"
-        SizeToContent="WidthAndHeight"
-        WindowStartupLocation="Manual"
-        UseLayoutRounding="True"
-        SnapsToDevicePixels="True"
-        Focusable="False">
+        Title="תאריכון">
 
-    <Window.Resources>
-        <!--
-            תפריט ההקשר שנפתח בלחיצה ימנית על הוידג'ט. שימו לב: אינו נפתח
-            אוטומטית ע"י WPF (שמסתמך על Hit Testing פנימי שיש בו באג ידוע עם
-            AllowsTransparency+PerMonitorV2) - הוא נפתח יזומה מקוד ה-C#,
-            כתגובה להודעת WM_RBUTTONDOWN גולמית (ראו MainWindow.xaml.cs).
-        -->
-        <!-- עיצוב התפריט מגיע מ-Themes/SettingsTheme.xaml (AppContextMenuStyle), שממוזג רק לתוך
-             התפריט ולא לחלון, כדי לא לשנות את הטקסט של הוידג'ט עצמו. הצבעים מוחלים בפתיחה
-             (ApplyContextMenuTheme) לפי אותה העדפת בהיר/כהה של לוח הזמנים. Tag = סמליל Segoe Fluent. -->
-        <ContextMenu x:Key="WidgetContextMenu" FlowDirection="RightToLeft"
-                     Style="{DynamicResource AppContextMenuStyle}"
-                     Opened="WidgetContextMenu_Opened" Closed="WidgetContextMenu_Closed">
-            <ContextMenu.Resources>
-                <ResourceDictionary>
-                    <ResourceDictionary.MergedDictionaries>
-                        <ResourceDictionary Source="/HebrewTaskbarWidget;component/Themes/SettingsTheme.xaml" />
-                    </ResourceDictionary.MergedDictionaries>
-                </ResourceDictionary>
-            </ContextMenu.Resources>
-            <MenuItem x:Name="ZmanimMenuItem"
-                      Header="זמני היום"
-                      Tag="&#xE823;"
-                      Click="ZmanimMenuItem_Click" />
-            <MenuItem x:Name="SettingsMenuItem"
-                      Header="הגדרות"
-                      Tag="&#xE713;"
-                      Click="SettingsMenuItem_Click" />
-            <MenuItem x:Name="NotificationsMenuItem"
-                      Header="התראות"
-                      Tag="&#xEA8F;"
-                      Click="NotificationsMenuItem_Click" />
-            <Separator />
-            <MenuItem x:Name="AboutMenuItem"
-                      Header="אודות"
-                      Tag="&#xE946;"
-                      Click="AboutMenuItem_Click" />
-            <Separator />
-            <MenuItem x:Name="ExitMenuItem"
-                      Header="יציאה"
-                      Tag="&#xE7E8;"
-                      Click="ExitMenuItem_Click" />
-        </ContextMenu>
-    </Window.Resources>
-
-    <!--
-        WidgetBackground ממלא את כל שטח החלון. שימו לב: אין כאן יותר
-        Handlers של MouseLeftButtonDown/Up/Move/MouseRightButtonDown - כל
-        הטיפול בלחיצה/גרירה מתבצע ברמת הודעת ה-Win32 הגולמית ב-WndProc
-        (ראו הערה ב-MainWindow.xaml.cs), כדי לעקוף באג ידוע ב-Hit Testing
-        הפנימי של WPF בחלונות AllowsTransparency בשילוב PerMonitorV2, שגרם
-        לכך שרק חלק קטן מהוידג'ט הגיב בפועל ללחיצות.
-    -->
+    <!-- צבעים וסגנונות: Themes/SettingsTheme.xaml. הטקסט צבוע בקוד לפי שורת המשימות, כדי שייראה כמו השעון. -->
     <Border x:Name="WidgetBackground"
+            FlowDirection="RightToLeft"
+            Language="he-IL"
             Background="#01000000"
             CornerRadius="4"
-            ContextMenu="{StaticResource WidgetContextMenu}">
-
-        <!-- RootLayoutPanel: שני "טורים" אפשריים - שורות התאריך העברי, ולידן
-             (אופציונלי) שעון/תאריך לועזי שמחקה את התצוגה המקורית של Windows.
-             סדר הילדים נקבע דינמית בקוד לפי GregorianClockSide. -->
+            UseLayoutRounding="True">
+        <!-- רקע כמעט שקוף ולא null: כל שטח הוידג'ט קולט לחיצות, לא רק פיקסלי הטקסט -->
+        <!-- נפתח מהקוד (לא ContextFlyout): לחיצה ימנית על השעון הלועזי מועברת לשעון של Windows -->
+        <FlyoutBase.AttachedFlyout>
+            <MenuFlyout x:Name="WidgetContextMenu"
+                        ShouldConstrainToRootBounds="False"
+                        Opened="WidgetContextMenu_Opened"
+                        Closed="WidgetContextMenu_Closed">
+                <MenuFlyoutItem x:Name="ZmanimMenuItem" Text="זמני היום" Click="ZmanimMenuItem_Click">
+                    <MenuFlyoutItem.Icon>
+                        <FontIcon Glyph="&#xE823;" />
+                    </MenuFlyoutItem.Icon>
+                </MenuFlyoutItem>
+                <MenuFlyoutItem x:Name="SettingsMenuItem" Text="הגדרות" Click="SettingsMenuItem_Click">
+                    <MenuFlyoutItem.Icon>
+                        <FontIcon Glyph="&#xE713;" />
+                    </MenuFlyoutItem.Icon>
+                </MenuFlyoutItem>
+                <MenuFlyoutItem x:Name="NotificationsMenuItem" Text="התראות" Click="NotificationsMenuItem_Click">
+                    <MenuFlyoutItem.Icon>
+                        <FontIcon Glyph="&#xEA8F;" />
+                    </MenuFlyoutItem.Icon>
+                </MenuFlyoutItem>
+                <MenuFlyoutSeparator />
+                <MenuFlyoutItem x:Name="AboutMenuItem" Text="אודות" Click="AboutMenuItem_Click">
+                    <MenuFlyoutItem.Icon>
+                        <FontIcon Glyph="&#xE946;" />
+                    </MenuFlyoutItem.Icon>
+                </MenuFlyoutItem>
+                <MenuFlyoutSeparator />
+                <MenuFlyoutItem x:Name="ExitMenuItem" Text="יציאה" Click="ExitMenuItem_Click">
+                    <MenuFlyoutItem.Icon>
+                        <FontIcon Glyph="&#xE7E8;" />
+                    </MenuFlyoutItem.Icon>
+                </MenuFlyoutItem>
+            </MenuFlyout>
+        </FlyoutBase.AttachedFlyout>
         <StackPanel x:Name="RootLayoutPanel"
                     Orientation="Horizontal"
                     HorizontalAlignment="Center"
@@ -88,8 +57,6 @@
                         Orientation="Vertical"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center">
-
-                <!-- שורה עליונה: יום בשבוע + פרשת השבוע, לדוגמה: "שני, דברים" -->
                 <TextBlock x:Name="TopLineText"
                            HorizontalAlignment="Center"
                            TextAlignment="Center"
@@ -97,8 +64,6 @@
                            FontSize="12"
                            Foreground="White"
                            Text="" />
-
-                <!-- שורה תחתונה: התאריך העברי המלא, לדוגמה: כ"ח תמוז ה'תשפ"ו -->
                 <TextBlock x:Name="BottomLineText"
                            HorizontalAlignment="Center"
                            TextAlignment="Center"
@@ -108,22 +73,15 @@
                            Margin="0,1,0,0"
                            Text="" />
             </StackPanel>
-
-            <!-- מפריד דק בין שתי התצוגות - מוצג רק כאשר השעון הלועזי פעיל -->
             <Border x:Name="ClockSeparator"
                     Width="1"
                     Margin="8,1"
                     Background="#55FFFFFF"
                     Visibility="Collapsed" />
-
-            <!-- שעון/תאריך לועזי מחקה - מוצג רק אם הופעל בהגדרות. לחיצה עליו
-                 נתפסת ע"י אותו Border חיצוני (WidgetBackground) כמו כל שאר
-                 הוידג'ט, ולכן פותחת בדיוק את אותה חלונית זמנים. -->
             <StackPanel x:Name="GregorianClockPanel"
                         Orientation="Vertical"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center"
-                        Background="Transparent"
                         Visibility="Collapsed">
 
                 <TextBlock x:Name="GregorianTimeText"
@@ -143,22 +101,15 @@
                            Margin="0,1,0,0"
                            Text="" />
             </StackPanel>
-
-            <!-- מפריד דק לצד חלק "חג ומועד" - מוצג רק כשהחלק הזה פעיל -->
             <Border x:Name="HolidaySeparator"
                     Width="1"
                     Margin="8,1"
                     Background="#55FFFFFF"
                     Visibility="Collapsed" />
-
-            <!-- חלק "חג ומועד" - מוצג רק בימים שיש בהם חג/מועד, ורק אם
-                 הופעל בהגדרות (כבוי כברירת מחדל). לחיצה עליו נתפסת ע"י אותו
-                 Border חיצוני (WidgetBackground) כמו כל שאר הוידג'ט. -->
             <StackPanel x:Name="HolidayPanel"
                         Orientation="Vertical"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center"
-                        Background="Transparent"
                         Visibility="Collapsed">
 
                 <TextBlock x:Name="HolidayPanelText"

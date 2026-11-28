@@ -1,22 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!--
-    הערה על מיקום קובץ זה: מגרסה 0.5.3, שני קבצי ה-.csproj של האפליקציה
-    (זה - הוידג'ט הראשי, ו-HebrewTaskbarWidget.SettingsRecovery.csproj -
-    כלי הגישה העצמאי להגדרות) יושבים יחד באותה תיקיית קוד מקור פיזית
-    בדיוק (במקום בשתי תיקיות נפרדות כמו קודם), כדי לבטל את הכפילות
-    המיותרת בתיקיות שנוצרה מכך ששתי התיקיות "הרגישו" כאילו הן מכילות
-    כל אחת עותק שלם של אותה אפליקציה. עדיין נוצרים כאן **שני** קבצי הרצה
-    נפרדים (HebrewTaskbarWidget.exe ו-HebrewTaskbarWidgetSettings.exe -
-    ראו הפרוייקט השני) - זהו עדיין אותו ארכיטקטורה בדיוק, רק ממוקמת
-    בתיקייה אחת. ראו גם ItemGroup בתחתית הקובץ שמוציא במפורש את קבצי
-    הפרוייקט השני מהכללה האוטומטית של פרוייקט זה.
-  -->
+  <!-- הוידג'ט הראשי, WinUI 3 לא ארוז. פאנל ההגדרות העצמאי הוא אותו exe עם הארגומנט settings. -->
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
-    <UseWPF>true</UseWPF>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <UseWinUI>true</UseWinUI>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
@@ -24,7 +16,6 @@
     <AssemblyName>HebrewTaskbarWidget</AssemblyName>
     <RootNamespace>HebrewTaskbarWidget</RootNamespace>
 
-    <!-- מספר גרסה -->
     <Version>0.10.2</Version>
     <AssemblyVersion>0.10.2.0</AssemblyVersion>
     <FileVersion>0.10.2.0</FileVersion>
@@ -32,61 +23,55 @@
     <AssemblyTitle>Tarichon - Hebrew Taskbar Widget</AssemblyTitle>
     <Company>Tarichon Project</Company>
 
-    <!-- תמיכה נכונה ב-DPI לכל מסך בנפרד (חשוב למיקום מדוייק ליד השעון) -->
     <ApplicationManifest>app.manifest</ApplicationManifest>
-
-    <!-- סמל התוכנה המקומפלת (קובץ ה-exe עצמו, כפי שמוצג בסייר הקבצים/קיצורי דרך) -->
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
 
-    <!-- גרסת ה-Windows המינימלית הנתמכת בפועל בזמן ריצה: Windows 10 1809 ומעלה.
-         (גרסת ה-Windows SDK שכנגדה מתבצעת ההידור, 10.0.19041.0, כלולה כבר
-         במחרוזת ה-TargetFramework למעלה - אין צורך להגדירה כאן שוב.) -->
-    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <!-- לא ארוז, ו-Windows App SDK נכלל בתיקיית התוכנה: אין צורך להתקין את ה-Runtime שלו -->
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <!-- גם .NET נכלל (נדרש ל-Windows App SDK בפריסה עצמאית); אין צורך להתקין .NET במחשב -->
+    <SelfContained>true</SelfContained>
+    <!-- בלי זה resources.pri לא נכנס ל-publish, והחלונות לא נטענים -->
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <Platforms>x64;ARM64</Platforms>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
+    <SatelliteResourceLanguages>he;en</SatelliteResourceLanguages>
+    <!-- Program.cs בודק את גרסת Windows ותופס חריגות לפני ש-WinUI עולה -->
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
 
     <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- תיקיות obj/bin של בניות מקבילות לא נאספות כקוד מקור -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**</DefaultItemExcludes>
   </PropertyGroup>
 
+  <!-- .NET נכלל בתוכנה: גרסת תיקון עם עדכוני האבטחה האחרונים (10.0.14+), לא זו שהגיעה עם ה-SDK -->
   <ItemGroup>
-    <!-- כלול את קובץ המניפסט בפרוייקט -->
-    <None Remove="app.manifest" />
+    <KnownFrameworkReference Update="Microsoft.NETCore.App" LatestRuntimeFrameworkVersion="10.0.15" />
+    <KnownILCompilerPack Update="Microsoft.DotNet.ILCompiler" ILCompilerPackVersion="10.0.15" />
   </ItemGroup>
 
   <ItemGroup>
-    <!-- פרויקט הבדיקות בודק גם חישובים פנימיים (למשל מספרי הפרשות) -->
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.0" />
+    <!-- רקע שקוף לחלונות הצפים (TransparentTintBackdrop) -->
+    <PackageReference Include="WinUIEx" Version="2.9.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Remove="app.manifest" />
+    <Content Include="Assets\app.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\app_128.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="VoiceAnnouncements\הדרכה להתראות קוליות.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="HebrewTaskbarWidget.Tests" />
   </ItemGroup>
 
   <ItemGroup>
-    <!-- קובץ סמל האפליקציה - משמש גם כ-ApplicationIcon למעלה, וגם כ-Window.Icon
-         (Assets/app.ico) בחלונות המוצגות עם מסגרת מערכת (SettingsWindow) -->
-    <Resource Include="Assets\app.ico" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <!-- תיקיית קבצי ההתראה הקולית (VoiceAnnouncements) - הכללת קובץ ההדרכה
-         כ-Content עם CopyToOutputDirectory יוצרת את התיקייה הזו אוטומטית
-         בתיקיית הפלט כבר בזמן קימפול התוכנה (ולא רק כשמריצים אותה בפעם
-         הראשונה, כפי שהיה קודם) - כך שהתיקייה מוכנה מראש להנחת קבצי שמע. -->
-    <Content Include="VoiceAnnouncements\הדרכה להתראות קוליות.txt">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Content>
-  </ItemGroup>
-
-  <!-- הערה: System.Windows.Automation (UI Automation, בשימוש ב-
-       Services/TaskbarClockLocator.cs לאיתור אמין של כפתור "^" בשורת
-       המשימות) לא דורש כאן <Reference> מפורש - פרוייקט מסוג WPF SDK
-       (UseWPF=true) כבר כולל את UIAutomationClient/UIAutomationTypes
-       באופן מובנה. <Reference> מפורש שהיה כאן בעבר (הוסר) יצר הפניה
-       כפולה מול ההפניה המובנית, שגרמה לאזהרות MSB3243/MSB3245 בזמן
-       בנייה (לא לשגיאה בפועל - "Choosing ... arbitrarily" - אך מיותרת). -->
-
-  <ItemGroup>
-    <!-- קבצי הפרוייקט השני (כלי הגישה העצמאי להגדרות) יושבים באותה תיקייה
-         פיזית בדיוק - יש להוציא אותם במפורש מהכללה האוטומטית (globbing)
-         של פרוייקט זה, אחרת הם ייכללו כפליים בשני האסמבלים. -->
-    <Compile Remove="SettingsRecoveryApp.xaml.cs" />
-    <Page Remove="SettingsRecoveryApp.xaml" />
-    <None Remove="SettingsRecoveryApp.xaml" />
+    <!-- קבצי המפעיל (HebrewTaskbarWidget.SettingsRecovery.csproj) יושבים באותה תיקייה -->
+    <Compile Remove="SettingsLauncher.cs" />
+    <Compile Remove="SelfTests/**" Condition="'$(Configuration)' != 'Debug'" />
     <None Remove="HebrewTaskbarWidget.SettingsRecovery.csproj" />
   </ItemGroup>
 

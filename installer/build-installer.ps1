@@ -1,6 +1,6 @@
 param(
     [string]$Iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
-    # Also build Tarichon-Setup-<ver>-Full.exe (bundles the .NET 8 Desktop Runtime) and Tarichon-Portable.zip
+    # Also build Tarichon-Portable.zip
     [switch]$All
 )
 
@@ -14,13 +14,19 @@ $iss = Join-Path $PSScriptRoot 'Tarichon-Setup.iss'
 [xml]$csproj = Get-Content (Join-Path $src 'HebrewTaskbarWidget.csproj')
 $version = ($csproj.Project.PropertyGroup | Where-Object { $_.Version } | Select-Object -First 1).Version
 
+# Native AOT (the settings launcher) finds the C++ linker through vswhere
+$vsInstaller = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer"
+if ((Test-Path $vsInstaller) -and ($env:PATH -notlike "*$vsInstaller*")) { $env:PATH += ";$vsInstaller" }
+
 if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
 
-dotnet publish (Join-Path $src 'HebrewTaskbarWidget.csproj') -c Release -r win-x64 --self-contained false -o (Join-Path $staging 'app')
+# Self-contained (.NET + Windows App SDK) as set in the csproj. Never --no-build: the .pri would be missing.
+dotnet publish (Join-Path $src 'HebrewTaskbarWidget.csproj') -c Release -r win-x64 -p:Platform=x64 -o (Join-Path $staging 'app')
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed (main app)' }
+if (-not (Test-Path (Join-Path $staging 'app\HebrewTaskbarWidget.pri'))) { throw 'HebrewTaskbarWidget.pri missing from publish output' }
 
-dotnet publish (Join-Path $src 'HebrewTaskbarWidget.SettingsRecovery.csproj') -c Release -r win-x64 --self-contained false -o (Join-Path $staging 'settings')
-if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed (settings app)' }
+dotnet publish (Join-Path $src 'HebrewTaskbarWidget.SettingsRecovery.csproj') -c Release -r win-x64 -o (Join-Path $staging 'settings')
+if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed (settings launcher)' }
 
 $defines = @("/DMyAppVersion=$version", "/DMainFilesDir=$staging\app", "/DSettingsFilesDir=$staging\settings")
 
@@ -28,17 +34,10 @@ $defines = @("/DMyAppVersion=$version", "/DMainFilesDir=$staging\app", "/DSettin
 if ($LASTEXITCODE -ne 0) { throw 'ISCC failed' }
 
 if ($All) {
-    $runtime = Join-Path $PSScriptRoot 'Redist\windowsdesktop-runtime-8.0-win-x64.exe'
-    if (-not (Test-Path $runtime)) {
-        Invoke-WebRequest 'https://aka.ms/dotnet/8.0/windowsdesktop-runtime-win-x64.exe' -OutFile $runtime -UseBasicParsing
-    }
-    & $Iscc @defines '/DIncludeDotNetRuntime=true' $iss
-    if ($LASTEXITCODE -ne 0) { throw 'ISCC failed (Full)' }
-
     $portable = Join-Path $staging 'portable'
     New-Item -ItemType Directory $portable | Out-Null
     Copy-Item (Join-Path $staging 'app\*') $portable -Recurse
-    Copy-Item (Join-Path $staging 'settings\HebrewTaskbarWidgetSettings.*') $portable
+    Copy-Item (Join-Path $staging 'settings\HebrewTaskbarWidgetSettings.exe') $portable
     Get-ChildItem $portable -Filter *.pdb -Recurse | Remove-Item
     $zip = Join-Path $output 'Tarichon-Portable.zip'
     if (Test-Path $zip) { Remove-Item $zip }

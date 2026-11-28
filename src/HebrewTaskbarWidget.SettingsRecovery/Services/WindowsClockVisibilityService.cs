@@ -1,122 +1,269 @@
 using System;
 using Microsoft.Win32;
+using HebrewTaskbarWidget.Interop;
 using HebrewTaskbarWidget.Models;
 
 namespace HebrewTaskbarWidget.Services
 {
-    /// <summary>
-    /// מסתיר/מציג את תצוגת התאריך/שעה המקורית של Windows בשורת המשימות.
-    ///
-    /// גרסה 0.3.6 ומטה הסתמכו אך ורק על ערך המדיניות (Group Policy) הלא-רשמי
-    /// "HideClock" (תחת Software\Microsoft\Windows\CurrentVersion\Policies\Explorer),
-    /// יחד עם הפעלה מחדש כפויה של explorer.exe. זו אכן ההגדרה הרשמית-לא-מתועדת
-    /// ("Remove Clock from the system notification area" ב-gpedit), ועבדה
-    /// באופן עקבי ב-Windows 10 - אבל שני דברים גרמו לכך שבפועל "לא עבד" אצל
-    /// חלק מהמשתמשים:
-    ///
-    /// 1) ב-Windows 11 (מ-22H2 ומעלה בפרט) תצוגת השעון יושמה מחדש כרכיב XAML
-    ///    (Composition/DirectUI) - וב-builds מסויימים explorer.exe פשוט לא
-    ///    קורא את ערך ה-HideClock הזה יותר בזמן אתחול, ולכן גם הפעלה מחדש
-    ///    של Explorer לא הביאה לשום שינוי נראה לעין.
-    /// 2) גם כשהערך כן נקרא, זה קורה רק בזמן *אתחול* חדש של Explorer - כלומר
-    ///    לא ניתן "לצייר את זה בחזרה" ברגע שהוא כבר רץ בלי להפעילו מחדש, מה
-    ///    שגורם להבהוב לא נעים של שולחן העבודה כולו.
-    ///
-    /// הפתרון בגרסה זו: הסתרה/הצגה **ישירה** של חלון השעון עצמו (TrayClockWClass,
-    /// שאותו האפליקציה כבר מאתרת גם כדי למקם את הוידג'ט - ראו TaskbarClockLocator)
-    /// באמצעות ShowWindow(SW_HIDE/SW_SHOW). זו קריאת Win32 חוצה-תהליכים רגילה,
-    /// שאינה תלויה בקריאת Registry ע"י explorer.exe בזמן האתחול, ולכן עובדת
-    /// מיידית (בלי הבהוב, בלי הפעלה מחדש) הן ב-Windows 10 והן ב-Windows 11 -
-    /// כל עוד ה-HWND של השעון קיים ונגיש (המקרה הנפוץ). כדי להתמודד עם
-    /// המקרים שבהם Explorer "מחזיר" את החלון לגלוי מיוזמתו (למשל אחרי קריסה/
-    /// הפעלה מחדש של עצמו, שינוי DPI, או רענון של שורת המשימות) - הקריאה
-    /// חוזרת על עצמה מעת לעת ע"י טיימר ב-MainWindow, בדיוק כמו מנגנון
-    /// ה"עליון תמיד" (Topmost) הקיים כבר לוידג'ט עצמו.
-    ///
-    /// ערך המדיניות ב-Registry עדיין נשמר בנוסף (SetPolicyValue) - לא בשביל
-    /// האפקט המיידי, אלא כרשת ביטחון: אם התוכנה לא רצה בעליית Windows הבאה
-    /// (למשל המשתמש כיבה אותה), הערך עשוי עדיין לגרום להסתרה ב-Windows 10
-    /// בעצמו, בלי תלות בתוכנה בכלל.
-    ///
-    /// הערה היסטורית (גרסה 0.5.0 עד 0.5.3): נוסתה גישה חלופית **ל-Windows 11
-    /// בלבד** שהסתירה את השעון ע"י "כיסוי" חזותי (חלון עוקב, טופ-מוסט) במקום
-    /// נגיעה בחלון השעון האמיתי - מתוך הנחה שההסתרה/הצמצום הישירים אינם
-    /// אמינים שם. בגרסה 0.5.4 הגישה הזו הוסרה לגמרי: היא יצרה קירוב חזותי
-    /// גרוע יותר (בפרט לא הצליחה לצמצם רווח אמיתי), ולמעשה ההסתרה/הצמצום
-    /// הישירים המתוארים למעלה עובדים היטב גם ב-Windows 11 ברוב המקרים - כך
-    /// שמ-0.5.4 ואילך Windows 11 חוזר להתנהג בדיוק כמו Windows 10 (בדיוק כפי
-    /// שהיה עד גרסה 0.4.9), בלי שום טיפול מיוחד לפי גרסת Windows.
-    /// </summary>
+    /// <summary>איך מסתירים את השעון של Windows בגרסה הזו.</summary>
+    public enum WindowsClockMode
+    {
+        /// <summary>לשעון יש חלון משלו (Windows 10, או שורת משימות חלופית): ShowWindow ומדיניות HideClock.</summary>
+        Legacy,
+
+        /// <summary>המתג "הצג שעה ותאריך במגש המערכת" של Windows 11. חל מיד, בלי רווח ובלי הפעלה מחדש.</summary>
+        Native,
+
+        /// <summary>Windows 11 ישן: אין חלון לשעון ואין מתג.</summary>
+        Unsupported,
+    }
+
+    /// <summary>מסתיר את השעון של Windows ומחזיר אותו. רק תהליך הוידג'ט מסתיר; בכל כשל השעון נשאר גלוי.</summary>
     public static class WindowsClockVisibilityService
     {
         private const string PolicyKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer";
-        private const string ValueName = "HideClock";
+        private const string PolicyValueName = "HideClock";
 
-        /// <summary>קורא את ערך המדיניות מה-Registry (לא בהכרח משקף את המצב הנראה בפועל, ראו הערה למעלה).</summary>
-        public static bool IsPolicyValueSet()
+        private const string DefaultAdvancedKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
+        private const string ShowClockValueName = "ShowSystrayDateTimeValueName";
+
+        // גם המתקין קורא את הרישום הזה בהסרה (Tarichon-Setup.iss).
+        private const string DefaultStateKeyPath = @"Software\Tarichon";
+        private const string OriginalValueName = "OriginalShowSystrayDateTime";
+        private const int OriginalWasMissing = 2;
+
+        private static readonly object Gate = new();
+
+        /// <summary>מפתח חלופי לבדיקות, כדי שלא ייגעו בשעון האמיתי של המשתמש.</summary>
+        internal static string? KeyPathOverride { get; set; }
+
+        private static string AdvancedKeyPath => KeyPathOverride is { } root ? root + @"\Advanced" : DefaultAdvancedKeyPath;
+
+        private static string StateKeyPath => KeyPathOverride is { } root ? root + @"\State" : DefaultStateKeyPath;
+
+        /// <summary>לא נשמר: בעליית המחשב שורת המשימות עלולה עוד לא להיות קיימת.</summary>
+        public static WindowsClockMode GetMode()
         {
-            using RegistryKey? key = Registry.CurrentUser.OpenSubKey(PolicyKeyPath, writable: false);
-            return key?.GetValue(ValueName) is int value && value == 1;
+            int build = Environment.OSVersion.Version.Build;
+            bool hasClockWindow = TaskbarClockLocator.TryLocateClockWindow(out _);
+            return ResolveMode(build, build == 22621 ? ReadUpdateBuildRevision() : 0, hasClockWindow);
         }
 
-        /// <summary>
-        /// מגדיר/מנקה את ערך המדיניות ב-Registry בלבד (כרשת ביטחון להפעלות
-        /// עתידיות של Windows/Explorer בלי תלות בתוכנה - ראו הערה בראש
-        /// הקובץ) - **לא** מפעיל מחדש את Explorer ולא נותן אפקט מיידי; לכך
-        /// משמשת <see cref="ApplyLiveVisibility"/>.
-        /// </summary>
-        public static void SetPolicyValue(bool hidden)
+        /// <summary>המתג נוסף ב-22621.2361 (סוף 2023) וקיים בכל ה-build-ים שאחריו.</summary>
+        internal static WindowsClockMode ResolveMode(int build, int revision, bool hasClockWindow)
+        {
+            if (build < 22000 || hasClockWindow)
+            {
+                return WindowsClockMode.Legacy;
+            }
+
+            return build > 22621 || (build == 22621 && revision >= 2361)
+                ? WindowsClockMode.Native
+                : WindowsClockMode.Unsupported;
+        }
+
+        /// <summary>בטוח לקריאה חוזרת מטיימר: כותב ופונה ל-Explorer רק כשהמצב שונה.</summary>
+        public static void Apply(bool hidden)
+        {
+            WindowsClockMode mode = GetMode();
+            if (mode == WindowsClockMode.Legacy && KeyPathOverride is null)
+            {
+                ApplyLegacyVisibility(hidden);
+            }
+
+            if (mode == WindowsClockMode.Native && hidden)
+            {
+                HideNative();
+            }
+            else
+            {
+                RestoreNative();
+            }
+        }
+
+        /// <summary>מחזיר את השעון, לשימוש ביציאה ובקריסה: לא זורק.</summary>
+        public static void RestoreNow()
         {
             try
             {
-                using RegistryKey key = Registry.CurrentUser.OpenSubKey(PolicyKeyPath, writable: true)
-                                         ?? Registry.CurrentUser.CreateSubKey(PolicyKeyPath, writable: true)!;
+                Apply(false);
+            }
+            catch (Exception ex)
+            {
+                ErrorLog.Write("RestoreWindowsClock", ex);
+            }
+        }
 
+        /// <summary>הערך המקורי נרשם לפני ההסתרה, כך שגם נפילה באמצע משאירה דרך חזרה.</summary>
+        internal static bool HideNative()
+        {
+            try
+            {
+                lock (Gate)
+                {
+                    using RegistryKey? advanced = Registry.CurrentUser.OpenSubKey(AdvancedKeyPath, writable: true);
+                    if (advanced is null)
+                    {
+                        return false;
+                    }
+
+                    using RegistryKey state = Registry.CurrentUser.CreateSubKey(StateKeyPath, writable: true);
+                    int? current = ReadShowClock(advanced);
+                    if (current == 0 && state.GetValue(OriginalValueName) is int)
+                    {
+                        return true;
+                    }
+
+                    state.SetValue(OriginalValueName, current ?? OriginalWasMissing, RegistryValueKind.DWord);
+                    if (current != 0)
+                    {
+                        advanced.SetValue(ShowClockValueName, 0, RegistryValueKind.DWord);
+                    }
+
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                ErrorLog.Write("HideWindowsClock", ex);
+                return false;
+            }
+        }
+
+        /// <summary>מחזיר רק מה שהתוכנה שינתה: מי שהסתיר את השעון בעצמו לפני כן יישאר בלעדיו.</summary>
+        internal static bool RestoreNative()
+        {
+            try
+            {
+                lock (Gate)
+                {
+                    using RegistryKey? state = Registry.CurrentUser.OpenSubKey(StateKeyPath, writable: true);
+                    if (state?.GetValue(OriginalValueName) is not int original)
+                    {
+                        return true;
+                    }
+
+                    using RegistryKey? advanced = Registry.CurrentUser.OpenSubKey(AdvancedKeyPath, writable: true);
+                    if (advanced is null)
+                    {
+                        return false;
+                    }
+
+                    // אם השעון כבר גלוי, המשתמש הדליק אותו ב-Windows ואין מה להחזיר.
+                    if (ReadShowClock(advanced) == 0)
+                    {
+                        if (original is 0 or 1)
+                        {
+                            advanced.SetValue(ShowClockValueName, original, RegistryValueKind.DWord);
+                        }
+                        else
+                        {
+                            advanced.DeleteValue(ShowClockValueName, throwOnMissingValue: false);
+                        }
+                    }
+
+                    state.DeleteValue(OriginalValueName, throwOnMissingValue: false);
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                ErrorLog.Write("RestoreWindowsClock", ex);
+                return false;
+            }
+        }
+
+        /// <summary>האם התוכנה הסתירה את השעון ומאז הוא הודלק מבחוץ (למשל במסך ההגדרות של Windows).</summary>
+        internal static bool IsReenabledExternally()
+        {
+            try
+            {
+                lock (Gate)
+                {
+                    using RegistryKey? state = Registry.CurrentUser.OpenSubKey(StateKeyPath, writable: false);
+                    using RegistryKey? advanced = Registry.CurrentUser.OpenSubKey(AdvancedKeyPath, writable: false);
+                    return state?.GetValue(OriginalValueName) is int && advanced is not null && ReadShowClock(advanced) != 0;
+                }
+            }
+            catch (Exception ex)
+            {
+                ErrorLog.Write("ReadWindowsClock", ex);
+                return false;
+            }
+        }
+
+        /// <summary>null = חסר או מסוג לא צפוי, ואז Windows מציג את השעון. כל מספר אחר מ-0 = מוצג.</summary>
+        private static int? ReadShowClock(RegistryKey advanced) =>
+            advanced.GetValue(ShowClockValueName) is int value ? (value == 0 ? 0 : 1) : null;
+
+        private static int ReadUpdateBuildRevision()
+        {
+            try
+            {
+                using RegistryKey? key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+                return key?.GetValue("UBR") is int revision ? revision : 0;
+            }
+            catch (Exception ex)
+            {
+                ErrorLog.Write("ReadWindowsRevision", ex);
+                return 0;
+            }
+        }
+
+        // --- Legacy ---
+
+        /// <summary>קורא את ערך המדיניות מה-Registry (לא בהכרח משקף את המצב הנראה בפועל).</summary>
+        public static bool IsPolicyValueSet()
+        {
+            using RegistryKey? key = Registry.CurrentUser.OpenSubKey(PolicyKeyPath, writable: false);
+            return key?.GetValue(PolicyValueName) is int value && value == 1;
+        }
+
+        /// <summary>רק ערך המדיניות, בלי אפקט מיידי.</summary>
+        public static void SetPolicyValue(bool hidden)
+        {
+            if (KeyPathOverride is not null)
+            {
+                return;
+            }
+
+            try
+            {
                 if (hidden)
                 {
-                    key.SetValue(ValueName, 1, RegistryValueKind.DWord);
+                    using RegistryKey key = Registry.CurrentUser.CreateSubKey(PolicyKeyPath, writable: true);
+                    key.SetValue(PolicyValueName, 1, RegistryValueKind.DWord);
                 }
-                else if (key.GetValue(ValueName) is not null)
+                else if (IsPolicyValueSet())
                 {
-                    key.DeleteValue(ValueName, throwOnMissingValue: false);
+                    using RegistryKey? key = Registry.CurrentUser.OpenSubKey(PolicyKeyPath, writable: true);
+                    key?.DeleteValue(PolicyValueName, throwOnMissingValue: false);
                 }
             }
-            catch
+            catch (Exception ex)
             {
-                // לא קריטי - זו רק רשת ביטחון משנית, ראו הערה בראש הקובץ.
+                // משתמש רגיל לא תמיד רשאי לכתוב במפתח המדיניות
+                ErrorLog.Write("HideClockPolicy", ex);
             }
         }
 
-        /// <summary>
-        /// מחיל בפועל, מיידית, את מצב ההסתרה/הצגה על חלון שעון המערכת עצמו.
-        /// בטוח לקריאה חוזרת ותכופה (למשל מטיימר) - אם השעון לא נמצא כרגע
-        /// (שורת המשימות בתהליך אתחול מחדש וכו') הפעולה פשוט לא עושה כלום.
-        /// </summary>
-        public static void ApplyLiveVisibility(bool hidden)
+        private static void ApplyLegacyVisibility(bool hidden)
         {
-            // מ-0.5.4: אותה גישה בדיוק ב-Windows 10 וב-Windows 11 כאחד (ראו
-            // הערה היסטורית בראש הקובץ) - הסתרה/הצגה ישירה של חלון השעון.
-            if (!TaskbarClockLocator.TryLocateClockWindow(out IntPtr clockWnd) || clockWnd == IntPtr.Zero)
+            if (!TaskbarClockLocator.TryLocateClockWindow(out IntPtr clockWnd))
             {
                 return;
             }
 
-            // נקרא כל שנייה וחצי - פונים ל-Explorer רק אם המצב באמת שונה, ובלי
-            // להמתין לו: ShowWindow רגיל על חלון של Explorer חוסם עד ש-Explorer
-            // מתפנה, וכשהוא עסוק זה תוקע את הוידג'ט (ראו TaskbarZOrderGuard).
-            if (Interop.NativeMethods.IsWindowVisible(clockWnd) == !hidden)
+            // פונים ל-Explorer רק כשהמצב שונה ובלי להמתין לו, כי ShowWindow רגיל חוסם כשהוא עסוק.
+            if (NativeMethods.IsWindowVisible(clockWnd) == !hidden)
             {
                 return;
             }
 
-            Interop.NativeMethods.ShowWindowAsync(clockWnd, hidden ? Interop.NativeMethods.SW_HIDE : Interop.NativeMethods.SW_SHOW);
+            NativeMethods.ShowWindowAsync(clockWnd, hidden ? NativeMethods.SW_HIDE : NativeMethods.SW_SHOW);
         }
 
-        /// <summary>
-        /// מפעילה מחדש את explorer.exe - פעולה גלויה (הבהוב קצר של שולחן
-        /// העבודה ושורת המשימות), משמשת רק במפורש (ראו ApplyFullEffectWithRestart)
-        /// ולעולם לא באופן שקט/אוטומטי, כדי לא להפתיע את המשתמש.
-        /// </summary>
+        /// <summary>גורם להבהוב של שולחן העבודה, ולכן רק לבקשה מפורשת ולא אוטומטית.</summary>
         public static void RestartExplorer()
         {
             try
@@ -130,25 +277,14 @@ namespace HebrewTaskbarWidget.Services
 
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe") { UseShellExecute = true });
             }
-            catch
+            catch (Exception ex)
             {
-                // אם משהו נכשל, Windows בדרך כלל מפעיל מחדש את explorer.exe
-                // בעצמו תוך שניות (יש לו מנגנון פנימי לכך) - אין צורך לזרוק שגיאה למשתמש.
+                // Windows בדרך כלל מפעיל את explorer.exe מחדש בעצמו
+                ErrorLog.Write("RestartExplorer", ex);
             }
         }
 
-        /// <summary>
-        /// המצב "המלא" (מצמצם גם את הרווח הריק שנשאר אחרי הסתרה חיה בלבד -
-        /// ראו ApplyLiveVisibility): קובע את ערך המדיניות ב-Registry *וגם*
-        /// מפעיל מחדש את Explorer מיידית. זהו המנגנון היחיד שגורם בפועל
-        /// ל-explorer.exe לא להקצות כלל שטח לתצוגת השעון בזמן שהוא בונה
-        /// מחדש את שורת המשימות (בניגוד להסתרת חלון קיים, שרק מסתירה אותו
-        /// אחרי ששטח כבר הוקצה לו) - ולכן זו הדרך היחידה הידועה לצמצם את
-        /// הרווח הריק. מובטח לעבוד ב-Windows 10; ב-Windows 11 (בפרט
-        /// גרסאות עדכניות) התוצאה תלויה ב-build הספציפי ואינה מובטחת - אך
-        /// מ-0.5.4 ואילך Windows 11 מפעיל בדיוק את אותו מנגנון כמו Windows 10
-        /// (ראו הערה היסטורית בראש הקובץ), בלי שום התנהגות חלופית.
-        /// </summary>
+        /// <summary>מדיניות ועוד הפעלה מחדש: רק כך Explorer של Windows 10 לא מקצה רווח לשעון.</summary>
         public static void ApplyFullEffectWithRestart(bool hidden)
         {
             SetPolicyValue(hidden);
@@ -156,36 +292,24 @@ namespace HebrewTaskbarWidget.Services
             RecordCurrentExplorerStartTime();
         }
 
-        /// <summary>
-        /// זיהוי חכם: האם באמת יש צורך להפעיל מחדש את Explorer עכשיו, כדי
-        /// שהוא "יקרא" את ערך המדיניות (HideClock) מחדש? אם explorer.exe
-        /// כבר עלה (מסיבה כלשהי - הפעלה מחדש של המחשב, קריסה שהתאוששה,
-        /// הפעלה מחדש ידנית) מאז הפעם האחרונה שהתוכנה בדקה/הפעילה אותו,
-        /// זה כבר קרא את ערך המדיניות בעצמו בעלייתו החדשה - ואין צורך
-        /// לבצע עוד הפעלה מחדש (מיותרת ומטרידה) כדי להשיג את אותה תוצאה.
-        ///
-        /// ההשוואה מבוססת על זמן העלייה (StartTime) של תהליך explorer.exe
-        /// הנוכחי מול הזמן שנשמר בפעם האחרונה (LastKnownExplorerStartTimeUtc) -
-        /// אם התהליך הנוכחי "חדש יותר", Explorer כבר התאתחל מחדש בינתיים.
-        /// </summary>
+        /// <summary>אם explorer.exe עלה מחדש מאז LastKnownExplorerStartTimeUtc, הוא כבר קרא את HideClock
+        /// ואין צורך בהפעלה מחדש נוספת.</summary>
         public static bool NeedsExplorerRestart()
         {
             DateTime? currentStartTimeUtc = TryGetExplorerStartTimeUtc();
             if (currentStartTimeUtc is null)
             {
-                // לא הצלחנו לקרוא את זמן העלייה (הרשאות/תזמון) - ליתר בטחון
-                // מניחים שכן צריך הפעלה מחדש, כדי לא "לפספס" מצב שבאמת דורש אותה.
+                // זמן העלייה לא נקרא: מניחים שצריך, כדי לא לפספס
                 return true;
             }
 
             DateTime? lastKnown = SettingsService.Current.LastKnownExplorerStartTimeUtc;
 
-            // הפרש-סבילות קטן (שנייה) כדי להימנע מהשוואת חותמות-זמן שוות
-            // כמעט-לגמרי שנופלות בצד הלא-נכון בגלל דיוק/עיגול.
+            // סבילות של שנייה, בגלל עיגול בשמירה
             return lastKnown is null || currentStartTimeUtc.Value > lastKnown.Value.AddSeconds(1);
         }
 
-        /// <summary>שומרת בהגדרות את זמן העלייה הנוכחי של explorer.exe - נקרא אחרי הפעלה מחדש בפועל, וגם כשמזהים שהפעלה מחדש לא הייתה נחוצה (כדי "לעדכן את קו הבסיס" לפעם הבאה).</summary>
+        /// <summary>שומר בהגדרות את זמן העלייה הנוכחי של explorer.exe.</summary>
         public static void RecordCurrentExplorerStartTime()
         {
             DateTime? currentStartTimeUtc = TryGetExplorerStartTimeUtc();
@@ -199,16 +323,15 @@ namespace HebrewTaskbarWidget.Services
                 AppSettings settings = SettingsService.Current;
                 if (settings.LastKnownExplorerStartTimeUtc == currentStartTimeUtc)
                 {
-                    return; // כבר מעודכן - אין טעם לכתוב שוב לדיסק
+                    return;
                 }
 
                 settings.LastKnownExplorerStartTimeUtc = currentStartTimeUtc;
                 SettingsService.Save(settings);
             }
-            catch
+            catch (Exception ex)
             {
-                // לא קריטי - במקרה הגרוע נבדוק שוב (ואולי נציע הפעלה מחדש
-                // מיותרת) בהפעלה הבאה של התוכנה.
+                ErrorLog.Write("RecordExplorerStart", ex);
             }
         }
 
@@ -234,8 +357,9 @@ namespace HebrewTaskbarWidget.Services
                     }
                 }
             }
-            catch
+            catch (Exception ex)
             {
+                ErrorLog.Write("ExplorerStartTime", ex);
                 return null;
             }
         }

@@ -2,19 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using System.Threading;
-using System.Windows.Automation;
+using HebrewTaskbarWidget.Interop.Uia;
 using HebrewTaskbarWidget.Interop;
 
 namespace HebrewTaskbarWidget.Services
 {
-    /// <summary>
-    /// מאתר את מיקום ומידות "כפתור" התאריך/שעה במגש המערכת (System Tray) שבשורת
-    /// המשימות הראשית, כדי שנוכל להצמיד את הוידג'ט שלנו אליו.
-    ///
-    /// הערה: הגרסה הנוכחית תומכת בשורת המשימות הראשית (הצג הראשי) בלבד.
-    /// תמיכה בשורות משימות על צגים משניים (Shell_SecondaryTrayWnd) מתוכננת
-    /// לגרסה עתידית - ראו CHANGELOG.md.
-    /// </summary>
+    /// <summary>מאתר את כפתור השעה במגש של שורת המשימות הראשית, כדי להצמיד אליו את הוידג'ט.
+    /// צגים משניים (Shell_SecondaryTrayWnd) לא נתמכים.</summary>
     public static class TaskbarClockLocator
     {
         /// <summary>
@@ -33,17 +27,8 @@ namespace HebrewTaskbarWidget.Services
 
             IntPtr notifyWnd = NativeMethods.FindWindowEx(trayWnd, IntPtr.Zero, "TrayNotifyWnd", null);
 
-            // "TrayClockWClass" הוא חלון-הנגישות של השעון, קיים גם ב-Windows 11,
-            // אך תחת המעטפת של Windows 11 (מבוססת XAML Islands) הוא לרוב מקונן
-            // עמוק יותר בעץ החלונות (למשל מתחת ל-Windows.UI.Composition.DesktopWindowContentBridge
-            // ו-DirectUIHWND), ולא כבן ישיר של TrayNotifyWnd. FindWindowEx בודק רק
-            // בנים ישירים, ולכן חיפוש כזה נכשל ב-Windows 11 - וזו הייתה הסיבה
-            // לכך שהוידג'ט "נפל" למלבן הרחב של כל אזור ההתראות (הכולל את כל
-            // סמלי המגש) במקום למלבן הצר של השעון בלבד, וכתוצאה מכך הופיע
-            // במקום לא נכון (לרוב סמוך לסמלי ההתראות, ולעיתים חלקית מחוץ למסך).
-            //
-            // הפתרון: חיפוש רקורסיבי (EnumChildWindows סורק את כל עץ הבנים,
-            // לא רק רמה אחת) בתוך כל שורת המשימות.
+            // ב-Windows 11 TrayClockWClass מקונן עמוק ולא בן ישיר של TrayNotifyWnd,
+            // ולכן חיפוש רקורסיבי ולא FindWindowEx.
             IntPtr clockWnd = FindDescendantByClassName(trayWnd, "TrayClockWClass");
 
             // סדר עדיפויות: שעון ספציפי -> אזור ההתראות כולו -> שורת המשימות כולה
@@ -54,12 +39,8 @@ namespace HebrewTaskbarWidget.Services
             return NativeMethods.GetWindowRect(target, out clockRect);
         }
 
-        /// <summary>
-        /// מאתר ומחזיר את ה-HWND הגולמי של חלון שעון המערכת עצמו (TrayClockWClass)
-        /// - בניגוד ל-<see cref="TryLocateClock"/> שמחזיר רק מלבן ועשוי ליפול חזרה
-        /// לאזור ההתראות/שורת המשימות כולה אם השעון הספציפי לא נמצא. משמש
-        /// להסתרה/הצגה ישירה (ShowWindow) של השעון עצמו, ולהעברת קליקים אליו.
-        /// </summary>
+        /// <summary>ה-HWND של השעון עצמו, בלי נפילה לאזור ההתראות כמו ב-<see cref="TryLocateClock"/>.
+        /// משמש להסתרה ישירה ולהעברת קליקים.</summary>
         public static bool TryLocateClockWindow(out IntPtr clockWnd)
         {
             clockWnd = IntPtr.Zero;
@@ -74,45 +55,8 @@ namespace HebrewTaskbarWidget.Services
             return clockWnd != IntPtr.Zero;
         }
 
-        /// <summary>
-        /// מאתר את מלבן התצוגה (בפיקסלים פיזיים) של כפתור "הצג סמלים מוסתרים"
-        /// (החץ "^") במגש המערכת - כדי שנוכל להצמיד את הוידג'ט אליו (כמו
-        /// BatteryBar), כולל מעקב אחרי תזוזתו כשמראים/מסתירים סמלים.
-        ///
-        /// שתי אסטרטגיות, לפי סדר עדיפות: (1) UI Automation - אמינה יותר,
-        /// כי היא עובדת ברמת עץ הנגישות ולא ברמת חלונות Win32 גולמיים,
-        /// ולכן ממשיכה לעבוד גם ב-Windows 11 שבו חלק ניכר מאזור ההתראות
-        /// מבוסס XAML Islands ואינו חושף HWND נפרד לכל כפתור/סמל (מה שגרם
-        /// לשיטת Win32 הגולמית להיכשל לגמרי במציאת הכפתור, ובכך לוידג'ט
-        /// "לרחף" במקום שגוי לגמרי - הבעיה שדווחה בפועל). (2) גיבוי: חיפוש
-        /// Win32 גולמי (FindWindowEx/EnumChildWindows) - עדיין רלוונטי
-        /// בגרסאות Windows 10 ישנות יותר, ואם UI Automation נכשלת מסיבה כלשהי.
-        ///
-        /// --- אימות המלבן לפני שסומכים עליו (הסיבה האמיתית ל"קפיצה" של
-        /// הוידג'ט מעל שורת המשימות בפתיחת תפריט ההתחל, ולהבהוב בלחיצות
-        /// אחרות בשורת המשימות) ---
-        ///
-        /// עץ ה-UI Automation של אזור ההתראות (מבוסס XAML Islands ב-Windows 11)
-        /// מדווח, מדי פעם וללא כל שגיאה גלויה, מלבן-גבולות (BoundingRectangle)
-        /// שגוי לכפתור החץ - בפרט בדיוק בזמן שינוי מצב חזותי סמוך בשורת
-        /// המשימות עצמה (פתיחת תפריט ההתחל, מעבר עכבר בין תצוגות-מוקטנות
-        /// (thumbnails) של חלונות, פתיחת חלונית ווליום וכו'). המלבן השגוי
-        /// הזה עדיין "תקין" מבחינת הבדיקות הבסיסיות הקיימות (לא ריק, רוחב/גובה
-        /// חיוביים) - ולכן היה מתקבל כאילו הצליח, וגורם למיקום הוידג'ט קפיצה
-        /// שגויה (לרוב לפינה העליונה של המסך, "מעל שורת המשימות ולא בתוכה" -
-        /// בדיוק כפי שתואר בפועל).
-        ///
-        /// התיקון: המלבן שמתקבל (משתי השיטות כאחד) חייב לעבור אימות סבירות
-        /// מול מלבן שורת המשימות **עצמה** (ראו TryGetTaskbarRect) - חלון
-        /// Win32 אמיתי (Shell_TrayWnd), שאינו סובל מאותה תקלה בעצמו כי
-        /// GetWindowRect לא תלוי בעץ הנגישות של Windows 11 כלל. אם המלבן
-        /// שהתקבל לא נמצא בפועל בתוך גבולות שורת המשימות - נזרק כלא-תקין,
-        /// והפונקציה מדווחת "לא נמצא" (במקום להחזיר מיקום שגוי) - מה שגורם
-        /// לקוד הקורא (UpdatePosition ב-MainWindow) ליפול חזרה אוטומטית
-        /// לשיטת הגיבוי האמינה (TryLocateClock, מבוססת על חלון TrayClockWClass
-        /// האמיתי שגם הוא Win32 טהור ולא סובל מאותה תקלה) - כך שהוידג'ט
-        /// פשוט נשאר ליד השעון האמיתי, ולא "קופץ" לשום מקום מוזר.
-        /// </summary>
+        /// <summary>מלבן כפתור "^": קודם UI Automation (ב-Windows 11 אין HWND לכל כפתור), ואז Win32.
+        /// UIA מדווח לפעמים מלבן שגוי כשהתחל נפתח, ולכן מלבן מחוץ לשורת המשימות נדחה.</summary>
         public static bool TryLocateChevronButton(out RECT chevronRect)
         {
             if (!TryGetTaskbarRect(out RECT taskbarRect))
@@ -136,13 +80,7 @@ namespace HebrewTaskbarWidget.Services
             return false;
         }
 
-        /// <summary>
-        /// בדיקת סבירות: האם מרכז המלבן שהתקבל (candidate) נמצא בפועל בתוך
-        /// גבולות שורת המשימות עצמה (עם סבלנות קטנה של כמה פיקסלים, ליתר
-        /// ביטחון מול הבדלי עיגול/מדידה גבוליים) - ולא, למשל, ליד הפינה
-        /// העליונה של המסך כתוצאה ממלבן שגוי שדווח ע"י UI Automation. ראו
-        /// הערה מפורטת ב-TryLocateChevronButton.
-        /// </summary>
+        /// <summary>מרכז המלבן בתוך שורת המשימות, עם סבלנות של כמה פיקסלים.</summary>
         private static bool IsRectPlausiblyWithinTaskbar(RECT candidate, RECT taskbar)
         {
             const int TolerancePhysicalPixels = 6;
@@ -156,17 +94,8 @@ namespace HebrewTaskbarWidget.Services
                    centerY <= taskbar.Bottom + TolerancePhysicalPixels;
         }
 
-        // --- UI Automation ברקע ---
-        //
-        // UI Automation מול שורת המשימות היא קריאה בין-תהליכית ל-Explorer.
-        // חיפוש הכפתור בכל עץ שורת המשימות לוקח 15-25 מ"ש גם כשהמחשב פנוי,
-        // והרבה יותר בדיוק כש-Explorer עסוק (פתיחת תפריט התחל, תוכנה שנפתחת).
-        // כשזה רץ על תהליכון הממשק כל חצי שנייה, הוידג'ט נתקע באותם רגעים -
-        // ושורת המשימות נשארה מעליו (אחת הסיבות להיעלמות שלו).
-        //
-        // עכשיו המדידה רצה בתהליכון רקע משלה: הכפתור נמצא פעם אחת, ואחר כך רק
-        // המלבן שלו נקרא מחדש (פחות ממילישנייה). תהליכון הממשק לוקח את התוצאה
-        // האחרונה מיד, בלי להמתין ל-Explorer.
+        // --- UI Automation ברקע: קריאה בין-תהליכית ל-Explorer שנתקעת כשהוא עסוק.
+        // הכפתור נמצא פעם אחת, ואחר כך רק המלבן נקרא מחדש; חוט הממשק לוקח את התוצאה האחרונה.
 
         private static readonly object UiaSync = new();
         private static readonly AutoResetEvent UiaWake = new(false);
@@ -287,7 +216,7 @@ namespace HebrewTaskbarWidget.Services
             {
                 try
                 {
-                    System.Windows.Rect bounds = cachedChevron.Current.BoundingRectangle;
+                    UiaRect bounds = cachedChevron.Current.BoundingRectangle;
                     if (!bounds.IsEmpty && bounds.Width > 0 && bounds.Height > 0)
                     {
                         rect = ToRect(bounds);
@@ -311,13 +240,13 @@ namespace HebrewTaskbarWidget.Services
                 }
 
                 var condition = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button);
-                AutomationElementCollection buttons = trayElement.FindAll(TreeScope.Descendants, condition);
+                List<AutomationElement> buttons = trayElement.FindAll(TreeScope.Descendants, condition);
 
                 foreach (AutomationElement button in buttons)
                 {
                     string name;
                     string automationId;
-                    System.Windows.Rect bounds;
+                    UiaRect bounds;
 
                     try
                     {
@@ -365,17 +294,17 @@ namespace HebrewTaskbarWidget.Services
 
         /// <summary>
         /// שמות אפשריים לכפתור "הצג סמלים מוסתרים" - אנגלית, עברית (כמה
-        /// ניסוחים אפשריים בתרגום), ו-AutomationId ידועים.
+        /// ניסוחים אפשריים בתרגום), ו-AutomationId ידועים. לא "SystemTrayIcon":
+        /// הוא משותף לכל סמלי המגש. בשפה אחרת נצמדים לקצה המגש (TryLocateClock).
         /// </summary>
         private static bool LooksLikeChevron(string name, string automationId) =>
             name.IndexOf("hidden icon", StringComparison.OrdinalIgnoreCase) >= 0 ||
             name.IndexOf("מוסתר", StringComparison.OrdinalIgnoreCase) >= 0 ||
             name.IndexOf("נסתר", StringComparison.OrdinalIgnoreCase) >= 0 ||
-            automationId.Equals("SystemTrayIcon", StringComparison.OrdinalIgnoreCase) ||
             automationId.IndexOf("Overflow", StringComparison.OrdinalIgnoreCase) >= 0 ||
             automationId.IndexOf("Chevron", StringComparison.OrdinalIgnoreCase) >= 0;
 
-        private static RECT ToRect(System.Windows.Rect bounds) => new()
+        private static RECT ToRect(UiaRect bounds) => new()
         {
             Left = (int)Math.Round(bounds.Left),
             Top = (int)Math.Round(bounds.Top),
@@ -399,9 +328,7 @@ namespace HebrewTaskbarWidget.Services
                 return false;
             }
 
-            // כפתור החץ הוא ה-Button היחיד (בד"כ) בעץ הבנים של TrayNotifyWnd -
-            // חיפוש רקורסיבי (כמו עבור השעון) כדי לתמוך גם במבנה המקונן יותר
-            // של Windows 11 (במידה וקיים HWND נפרד בכלל - ראו הערה למעלה).
+            // כפתור החץ הוא בדרך כלל ה-Button היחיד מתחת ל-TrayNotifyWnd.
             IntPtr chevronWnd = FindDescendantByClassName(notifyWnd, "Button");
             if (chevronWnd == IntPtr.Zero)
             {
@@ -411,24 +338,13 @@ namespace HebrewTaskbarWidget.Services
             return NativeMethods.GetWindowRect(chevronWnd, out chevronRect);
         }
 
-        /// <summary>
-        /// האם המערכת היא Windows 11 (ולא 10)? שתיהן מדווחות "10.0.x" ב-
-        /// Environment.OSVersion (Windows לא שינה את מספר הגרסה הראשי), אז
-        /// הדרך התיכנותית הרשמית/מומלצת להבחין ביניהן היא לפי מספר ה-Build:
-        /// Windows 11 מתחיל מ-build 22000 ומעלה.
-        /// </summary>
+        /// <summary>שתיהן מדווחות 10.0; Windows 11 מתחיל ב-build 22000.</summary>
         public static bool IsWindows11()
         {
             return Environment.OSVersion.Version.Build >= 22000;
         }
 
-        /// <summary>
-        /// האם שורת המשימות (ובעצם כל שכבת ה-Shell) מוגדרת בפריסת ימין-לשמאל
-        /// (RTL) - כמו בוינדוס בעברית. קובע לאיזה צד של כפתור החץ "^" יש
-        /// להצמיד את הוידג'ט: ב-RTL מצמידים לצד הימני של הכפתור, וב-LTR
-        /// (למשל וינדוס באנגלית) לצד השמאלי שלו - כדי לחקות במדוייק את
-        /// המיקום שבו סמל מגש חדש/גלוי היה מופיע לצד הכפתור.
-        /// </summary>
+        /// <summary>שורת משימות RTL: הוידג'ט נצמד לימין כפתור "^", וב-LTR לשמאלו, כמו סמל מגש.</summary>
         public static bool IsTaskbarRightToLeft()
         {
             IntPtr trayWnd = NativeMethods.FindWindow("Shell_TrayWnd", null);
@@ -471,11 +387,7 @@ namespace HebrewTaskbarWidget.Services
             return found;
         }
 
-        /// <summary>
-        /// מחזיר את מלבן שורת המשימות הראשית כולה (בפיקסלים פיזיים) - משמש
-        /// עבור מצב "מרחק מותאם אישית מקצה שורת המשימות", שאינו תלוי במיקום
-        /// השעון אלא רק בקצה הימני/שמאלי של שורת המשימות עצמה.
-        /// </summary>
+        /// <summary>מלבן שורת המשימות הראשית, בפיקסלים פיזיים.</summary>
         public static bool TryGetTaskbarRect(out RECT taskbarRect)
         {
             taskbarRect = default;
@@ -489,9 +401,13 @@ namespace HebrewTaskbarWidget.Services
             return NativeMethods.GetWindowRect(trayWnd, out taskbarRect);
         }
 
+        /// <summary>שורת משימות בצד המסך (Windows 10, ומ-26H2 גם Windows 11).</summary>
+        public static bool IsTaskbarVertical() =>
+            TryGetTaskbarRect(out RECT rect) && rect.Height > rect.Width;
+
         /// <summary>
         /// מחזיר את יחס ה-DPI (Scale Factor) של המסך שעליו נמצאת שורת המשימות,
-        /// כדי להמיר בין פיקסלים פיזיים ליחידות WPF (DIP, בבסיס 96).
+        /// כדי להמיר בין פיקסלים פיזיים ל-DIP (בבסיס 96).
         /// </summary>
         public static double GetTaskbarDpiScale()
         {
@@ -510,11 +426,7 @@ namespace HebrewTaskbarWidget.Services
             return dpi / 96.0;
         }
 
-        /// <summary>
-        /// מחזיר את גבולות אזור העבודה (Work Area, בפיקסלים פיזיים) של המסך
-        /// שעליו נמצאת שורת המשימות, כדי שנוכל למקם ולהצמיד את הוידג'ט בתוך
-        /// גבולות המסך ולא לתת לו "לברוח" מעבר לקצה הימני/שמאלי.
-        /// </summary>
+        /// <summary>אזור העבודה של מסך שורת המשימות, כדי שהוידג'ט לא יברח מעבר לקצה.</summary>
         public static bool TryGetTaskbarMonitorWorkArea(out RECT workArea)
         {
             workArea = default;
@@ -541,13 +453,7 @@ namespace HebrewTaskbarWidget.Services
             return true;
         }
 
-        /// <summary>
-        /// מחזיר את גבולות המסך **המלאים** (rcMonitor, לא rcWork) שעליו נמצאת
-        /// שורת המשימות - בניגוד ל-<see cref="TryGetTaskbarMonitorWorkArea"/>,
-        /// זה כולל גם את שטח שורת המשימות עצמה. משמש למצב "מיקום חופשי"
-        /// (גרירה), כדי שיהיה אפשר להניח את הוידג'ט בכל מקום על המסך - כולל
-        /// בתוך גובה שורת המשימות - ולא רק באזור העבודה שמחוצה לה.
-        /// </summary>
+        /// <summary>גבולות המסך המלאים, כולל שורת המשימות, למיקום חופשי בגרירה.</summary>
         public static bool TryGetTaskbarMonitorFullRect(out RECT monitorRect)
         {
             monitorRect = default;

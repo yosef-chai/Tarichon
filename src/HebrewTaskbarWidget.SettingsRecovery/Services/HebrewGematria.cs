@@ -2,11 +2,7 @@ using System.Text;
 
 namespace HebrewTaskbarWidget.Services
 {
-    /// <summary>
-    /// המרת מספרים (יום בחודש, שנה עברית) לאותיות עבריות לפי כללי הגימטריה המקובלים,
-    /// כולל הוספת גרש (') לאות בודדת וגרשיים (") לפני האות האחרונה במספר מורכב,
-    /// וכן הטיפול המקובל במקרים 15 ו-16 (ט"ו, ט"ז במקום יה/יו).
-    /// </summary>
+    /// <summary>מספרים לאותיות: גרש לאות בודדת, גרשיים לפני האחרונה, ט"ו וט"ז.</summary>
     public static class HebrewGematria
     {
         private static readonly (int Value, string Letter)[] HundredsMap =

@@ -1,24 +1,39 @@
 <Window x:Class="HebrewTaskbarWidget.DesktopOverlayWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="תצוגת תאריך על שולחן העבודה"
-        FlowDirection="RightToLeft"
-        WindowStyle="None"
-        AllowsTransparency="True"
-        Background="#01000000"
-        ShowInTaskbar="False"
-        ResizeMode="NoResize"
-        SizeToContent="WidthAndHeight"
-        WindowStartupLocation="Manual"
-        UseLayoutRounding="True"
-        SnapsToDevicePixels="True"
-        Focusable="False">
+        Title="תצוגת תאריך על שולחן העבודה">
 
-    <StackPanel x:Name="LinesPanel" Orientation="Vertical" HorizontalAlignment="Center">
-        <TextBlock x:Name="DayParashaText" HorizontalAlignment="Center" TextAlignment="Center" />
-        <TextBlock x:Name="HolidayText" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,2,0,0" />
-        <TextBlock x:Name="HebrewDateText" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,2,0,0" />
-        <TextBlock x:Name="GregorianDateText" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,2,0,0" />
-        <TextBlock x:Name="TimeText" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,2,0,0" />
-    </StackPanel>
+    <!-- צבעים וסגנונות: Themes/SettingsTheme.xaml. צבע הטקסט והגופן נקבעים בקוד לפי ההגדרות. -->
+    <!-- רקע כמעט שקוף ולא null: כל שטח התצוגה קולט לחיצות, לא רק פיקסלי הטקסט -->
+    <Grid x:Name="RootGrid"
+          FlowDirection="RightToLeft"
+          Language="he-IL"
+          Background="#01000000"
+          CornerRadius="8"
+          UseLayoutRounding="True">
+
+        <!-- משטח מעוגל שמופיע בריחוף: מראה שאפשר לגרור (Ctrl) ולפתוח תפריט -->
+        <Border x:Name="HoverSurface"
+                CornerRadius="8"
+                Background="#40000000"
+                BorderBrush="#33FFFFFF"
+                BorderThickness="1"
+                Opacity="0"
+                IsHitTestVisible="False">
+            <Border.OpacityTransition>
+                <ScalarTransition Duration="0:0:0.15" />
+            </Border.OpacityTransition>
+        </Border>
+
+        <!-- צל הטקסט (DropShadow של Composition), מאחורי השורות -->
+        <Canvas x:Name="ShadowHost" IsHitTestVisible="False" />
+
+        <StackPanel x:Name="LinesPanel" Orientation="Vertical" HorizontalAlignment="Center" Margin="16,10">
+            <TextBlock x:Name="DayParashaText" HorizontalAlignment="Center" TextAlignment="Center" />
+            <TextBlock x:Name="HolidayText" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,2,0,0" />
+            <TextBlock x:Name="HebrewDateText" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,2,0,0" />
+            <TextBlock x:Name="GregorianDateText" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,2,0,0" />
+            <TextBlock x:Name="TimeText" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,2,0,0" />
+        </StackPanel>
+    </Grid>
 </Window>

@@ -1,14 +1,23 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
-    <UseWPF>true</UseWPF>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <!-- Windows App SDK (מגיע מהפניית התוכנה) נכלל בתיקיית הבדיקות, בשביל DispatcherQueue של TaskbarZOrderGuard -->
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <!-- המחלקות נטענות מה-manifest של התוכנה (TaskbarZOrderGuardTests); בלי האתחול האוטומטי שמתנגש בזה של התוכנה -->
+    <WindowsAppSdkUndockedRegFreeWinRTInitialize>false</WindowsAppSdkUndockedRegFreeWinRTInitialize>
+    <WindowsAppSdkBootstrapInitialize>false</WindowsAppSdkBootstrapInitialize>
   </PropertyGroup>
 
   <ItemGroup>
@@ -18,7 +27,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\HebrewTaskbarWidget.SettingsRecovery\HebrewTaskbarWidget.csproj" />
+    <!-- נבנה לפני הבדיקות: הלוגיקה נבדקת כאן, והממשק דרך ה-exe שלו (UiSelfTests) -->
+    <ProjectReference Include="..\..\src\HebrewTaskbarWidget.SettingsRecovery\HebrewTaskbarWidget.csproj" SetPlatform="Platform=x64" />
   </ItemGroup>
 
   <ItemGroup>

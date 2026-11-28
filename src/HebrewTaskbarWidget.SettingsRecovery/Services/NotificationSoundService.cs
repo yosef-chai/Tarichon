@@ -1,25 +1,13 @@
 using System;
 using System.IO;
-using System.Media;
 using System.Text;
-using System.Windows.Media;
+using MediaPlayer = HebrewTaskbarWidget.Services.AudioFilePlayer;
 using HebrewTaskbarWidget.Models;
 
 namespace HebrewTaskbarWidget.Services
 {
-    /// <summary>
-    /// אחראי על השמעת צליל ההתראה בפועל. שלושה מקורות אפשריים:
-    /// 1. צליל קבוע אחד מתוך רשימה קטנה של צלילים מסונתזים עצמאית (ראו
-    ///    PlayFixedSound) - לא תלויים כלל בערכת הצלילים של Windows, ולכן
-    ///    תמיד נשמעים ותמיד שונים זה מזה (בניגוד לצלילי המערכת - SystemSounds
-    ///    - שחלקם עשויים להיות זהים או אף לא מוגדרים כלל, תלוי בערכת הצלילים
-    ///    הפעילה במחשב המשתמש).
-    /// 2. "התראה קולית חכמה" - הכרזה מדוברת מלאה, ראו VoiceAnnouncementService.
-    /// 3. קובץ שמע שנבחר ע"י המשתמש מתוך תיקיה כלשהי במחשב (עיון).
-    ///
-    /// בכל המקרים, התאמה מיוחדת לזמן/כלל התראה ספציפי (SoundOverridePath /
-    /// SoundOverrideFixedName) תמיד גוברת על ההגדרה הכללית.
-    /// </summary>
+    /// <summary>צליל ההתראה: צליל מסונתז (לא תלוי בערכת הצלילים של Windows), הכרזה קולית או קובץ.
+    /// צליל שהוגדר לזמן או לכלל מסוים גובר על ההגדרה הכללית.</summary>
     public static class NotificationSoundService
     {
         // מוחזק כדי שאובייקט ה-MediaPlayer לא ייאסף ע"י ה-GC לפני שסיים לנגן.
@@ -58,16 +46,8 @@ namespace HebrewTaskbarWidget.Services
 
         private const int SampleRateHz = 44100;
 
-        /// <summary>
-        /// משמיע את צליל ההתראה עבור זמן מסויים ברשימה הראשית: אם יש לזמן
-        /// הזה קובץ צליל מיוחד משלו (soundOverridePath) הוא גובר; אחרת אם
-        /// יש לו צליל קבוע מיוחד (soundOverrideFixedName) הוא גובר; אחרת אם
-        /// סומן "הכרזה קולית" מיוחדת לזמן הזה (soundOverrideUseVoice) היא
-        /// גוברת (עם ערכת הקול הכללית); אחרת משתמשים בהגדרה הכללית (הכרזה
-        /// קולית / קובץ נבחר / צליל קבוע). zmanTime (אם ידוע) משמש רק
-        /// להכרזה הקולית - כדי שתוכל להשמיע גם את שעת הזמן עצמו במילים,
-        /// לא רק כמה זמן נותר עד אליו.
-        /// </summary>
+        /// <summary>סדר עדיפות: קובץ של הזמן, צליל קבוע של הזמן, הכרזה של הזמן, ואז ההגדרה הכללית.
+        /// zmanTime משמש רק להכרזה, כדי לומר גם את שעת הזמן.</summary>
         public static void PlayForZman(AppSettings settings, string? soundOverridePath, string? soundOverrideFixedName, bool soundOverrideUseVoice, string zmanName, int minutesBefore, DateTime? zmanTime)
         {
             if (!settings.NotificationPlaySound)
@@ -112,15 +92,8 @@ namespace HebrewTaskbarWidget.Services
             }
         }
 
-        /// <summary>משמיע צליל עבור כלל התראה "מתקדם" - קובץ נבחר גובר על הצליל הקבוע.</summary>
-        /// <summary>
-        /// משמיע צליל עבור כלל התראה "מתקדם" - לפי SoundSource (הקראה קולית /
-        /// קובץ נבחר / צליל קבוע), באותה סדר-עדיפות בדיוק כמו PlayForZman.
-        /// voiceKey (ברירת מחדל: rule.ZmanName) - השם הקנוני להשתמש בו
-        /// בפועל להכרזה הקולית; חשוב להעביר את ZmanEntry.VoiceKey של הקורא
-        /// (לא rule.ZmanName ישירות) עבור שורת "זמן כפול", שבה rule.ZmanName
-        /// הוא מזהה GUID פנימי בלבד, לא שם זמן קנוני שיש לו קובץ הקלטה.
-        /// </summary>
+        /// <summary>לפי SoundSource, באותו סדר עדיפות כמו PlayForZman.
+        /// voiceKey: ZmanEntry.VoiceKey, כי בשורה כפולה rule.ZmanName הוא GUID ולא שם עם הקלטה.</summary>
         public static void PlayForAdvancedRule(AdvancedNotificationRule rule, DateTime? zmanTime = null, string? voiceKey = null)
         {
             if (!rule.PlaySound)
@@ -163,15 +136,8 @@ namespace HebrewTaskbarWidget.Services
             }
         }
 
-        /// <summary>
-        /// משמיע אחד מ-5 "פעמונים" קצרים המסונתזים בזמן אמת (טונים טהורים,
-        /// לא תלויים בקובץ חיצוני או בערכת הצלילים של Windows) - כל אחד
-        /// דפוס תווים שונה לגמרי, כדי שבאמת יישמעו 5 צלילים מובחנים.
-        /// (בעבר הסתמכנו על SystemSounds.* של Windows - אך במקרים רבים כמה
-        /// מהם מוגדרים לאותו קובץ צליל בפועל בערכת הצלילים הפעילה, ולעיתים
-        /// "Windows Question" לא מוגדר כלל החל מ-Windows Vista ואילך - ולכן
-        /// לא הושמע ממנו שום דבר. הפתרון: לייצר את הצלילים בעצמנו.)
-        /// </summary>
+        /// <summary>5 פעמונים מסונתזים, כל אחד בדפוס תווים אחר. לא SystemSounds, כי בערכות צלילים
+        /// רבות כמה מהם זהים או לא מוגדרים בכלל.</summary>
         private static void PlayFixedSound(string name)
         {
             (double FrequencyHz, int DurationMs)[] notes = name switch

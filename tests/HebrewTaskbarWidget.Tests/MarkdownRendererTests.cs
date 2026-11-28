@@ -1,14 +1,11 @@
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Documents;
-using System.Windows.Media;
 using HebrewTaskbarWidget.Services;
+using Microsoft.UI.Xaml;
 using Xunit;
 
 namespace HebrewTaskbarWidget.Tests;
 
-/// <summary>הצגת הערות שחרור (Markdown של GitHub) בחלון "מה חדש".</summary>
-[Collection("UI")]
+/// <summary>הצגת הערות שחרור (Markdown של GitHub) בחלון "מה חדש": הפענוח והכיוון.
+/// הבנייה לפקדי XAML נבדקת בתוך התוכנה (SelfTests.Markdown.cs).</summary>
 public class MarkdownRendererTests
 {
     private const string Sample = """
@@ -89,64 +86,4 @@ public class MarkdownRendererTests
     {
         Assert.Null(MarkdownRenderer.DetectDirection("0.10.1 — 6.10.2026"));
     }
-
-    [Fact]
-    public void Inlines_BoldItalicStrikeCodeAndLinks()
-    {
-        UiTestHost.Run(() =>
-        {
-            List<Inline> inlines = MarkdownRenderer.ParseInlines("רגיל **מודגש** ו-*נטוי* ~~מחוק~~ `code.exe` [קישור](https://example.com) https://github.com/x.");
-
-            Assert.Contains(inlines, i => i is Bold b && Text(b) == "מודגש");
-            Assert.Contains(inlines, i => i is Italic it && Text(it) == "נטוי");
-            Assert.Contains(inlines, i => i is Span s && s.TextDecorations == TextDecorations.Strikethrough && Text(s) == "מחוק");
-
-            Span code = inlines.OfType<Span>().Single(s => Text(s).Contains("code.exe"));
-            Assert.Equal(FlowDirection.LeftToRight, code.FlowDirection);
-
-            List<Hyperlink> links = inlines.OfType<Hyperlink>().ToList();
-            Assert.Equal(new[] { "https://example.com/", "https://github.com/x" }, links.Select(l => l.NavigateUri.ToString()));
-            Assert.Equal("קישור", Text(links[0]));
-
-            // נקודה בסוף כתובת אינה חלק ממנה, וטקסט עם כוכבית בודדת נשאר כמו שהוא.
-            Assert.EndsWith(".", Text(inlines.Last()));
-            Assert.Equal("2 * 3 = 6", string.Concat(MarkdownRenderer.ParseInlines("2 * 3 = 6").Select(Text)));
-            Assert.Equal("snake_case_name", string.Concat(MarkdownRenderer.ParseInlines("snake_case_name").Select(Text)));
-        });
-    }
-
-    [Fact]
-    public void Render_EachBlockInItsLanguageDirection_AndSnapshot()
-    {
-        UiTestHost.Run(() =>
-        {
-            FrameworkElement notes = MarkdownRenderer.Render(Sample);
-            var panel = Assert.IsType<StackPanel>(notes);
-            Assert.Equal(FlowDirection.RightToLeft, panel.FlowDirection);
-
-            // הקישור באנגלית בסוף - משמאל לימין; הפסקאות בעברית - מימין לשמאל.
-            Assert.Equal(FlowDirection.LeftToRight, panel.Children.OfType<TextBlock>().Last().FlowDirection);
-            Assert.Equal(FlowDirection.RightToLeft, panel.Children.OfType<TextBlock>().First().FlowDirection);
-
-            // בלוק קוד תמיד משמאל לימין.
-            Assert.Contains(panel.Children.OfType<Border>(), b => b.Child is TextBlock { Text: "dotnet test" } t && t.FlowDirection == FlowDirection.LeftToRight);
-
-            // מארח משמאל לימין, כדי שהצילום לא ייצא מוחזר במראה.
-            ResourceDictionary theme = UiTestHost.LoadTheme();
-            AppTheme.Apply(theme, false);
-            var host = new Border { Width = 520, Padding = new Thickness(16), FlowDirection = FlowDirection.LeftToRight, Child = notes, Resources = theme };
-            host.SetResourceReference(Border.BackgroundProperty, "FlyoutBackgroundBrush");
-            host.Measure(new Size(520, double.PositiveInfinity));
-            host.Arrange(new Rect(host.DesiredSize));
-            UiTestHost.Snapshot(host, "whats-new");
-            Assert.True(host.ActualHeight > 300);
-        });
-    }
-
-    private static string Text(Inline inline) => inline switch
-    {
-        Run run => run.Text,
-        Span span => string.Concat(span.Inlines.Select(Text)),
-        _ => string.Empty,
-    };
 }

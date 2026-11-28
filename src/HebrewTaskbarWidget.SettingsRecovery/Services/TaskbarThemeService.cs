@@ -3,11 +3,7 @@ using Microsoft.Win32;
 
 namespace HebrewTaskbarWidget.Services
 {
-    /// <summary>
-    /// קורא את הגדרת ערכת הנושא של שורת המשימות מהרישום, כדי להציג טקסט לבן על
-    /// שורת משימות כהה, או טקסט שחור על שורת משימות בהירה - בדיוק כמו תצוגת
-    /// השעה/תאריך המקורית של Windows.
-    /// </summary>
+    /// <summary>ערכת הנושא של שורת המשימות מהרישום: טקסט לבן על כהה ושחור על בהיר, כמו השעון של Windows.</summary>
     public static class TaskbarThemeService
     {
         private const string PersonalizeKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";

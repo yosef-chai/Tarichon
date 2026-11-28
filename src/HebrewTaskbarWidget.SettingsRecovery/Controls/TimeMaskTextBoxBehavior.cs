@@ -1,82 +1,54 @@
-using System;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Input;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Windows.System;
 
 namespace HebrewTaskbarWidget.Controls
 {
     /// <summary>
-    /// מנגנון קלט "מסכה" לשדות שעה/משך-זמן בפורמט H:MM או HH:MM (כמו שעון
-    /// דיגיטלי סגמנטי): התו ':' לעולם לא נמחק ולא ניתן לדריסה; מיקום הסמן
-    /// (בלחיצה או ב-Tab לתוך השדה) תמיד "מכחיל" (בוחר) ספרה בודדת; הקלדת
-    /// ספרה מחליפה את הספרה הנבחרת ומתקדמת מיד לספרה הבאה; מקש Backspace/
-    /// Delete מאפס את הספרה הנבחרת ל-'0' במקום למחוק תו מהמחרוזת. כן דואג
-    /// שלא ניתן יהיה להזין ערך לא-תקין: הספרה הראשונה של הדקות (מיד אחרי
-    /// ה-':') מוגבלת ל-0-5 (כלומר דקות 00-59 בלבד, לעולם לא, למשל, 1:65) -
-    /// ובתבנית "HH:MM" (שעון 24 שעות אמיתי, מזוהה אוטומטית לפי מיקום ה-':')
-    /// גם השעות מוגבלות ל-00-23. משמש את שדות משך-הזמן להתראות ("H:MM")
-    /// ואת שדה השעה הידנית ("HH:MM").
+    /// מסכת קלט לשדות H:MM / HH:MM: תמיד ספרה אחת בחורה, הקלדה מחליפה אותה ומתקדמת, ':' לא נמחק.
+    /// דקות 00-59, ובתבנית HH:MM (שעון) גם שעות 00-23.
     /// </summary>
     internal static class TimeMaskTextBoxBehavior
     {
+        // הטקסט נקבע כאן בקוד; כל שינוי אחר בזמן שהשדה בפוקוס (הקלדה חופשית, גרירה, IME) נחסם
+        [ThreadStatic]
+        private static bool s_settingText;
+
         public static void Attach(TextBox textBox)
         {
             textBox.FlowDirection = FlowDirection.LeftToRight;
-            textBox.PreviewTextInput += OnPreviewTextInput;
             textBox.PreviewKeyDown += OnPreviewKeyDown;
-            textBox.GotKeyboardFocus += (_, _) => SelectDigitNear(textBox, 0);
-            textBox.PreviewMouseLeftButtonDown += OnMouseDown;
-            textBox.PreviewMouseLeftButtonUp += OnMouseUp;
-            DataObject.AddPastingHandler(textBox, OnPaste);
+            textBox.BeforeTextChanging += OnBeforeTextChanging;
+            textBox.Paste += (_, e) => e.Handled = true;
+            textBox.GotFocus += (_, _) => SelectDigitNear(textBox, 0);
+            textBox.SelectionChanged += OnSelectionChanged;
         }
 
-        // -----------------------------------------------------------------
-        // תיקון באג קריטי: TextBox רגיל "לוכד" (Mouse Capture) את העכבר
-        // בלחיצה (MouseLeftButtonDown) כדי לתמוך בגרירת-בחירה, ומשחרר אותו
-        // רק בטיפול הפנימי הרגיל שלו ב-MouseLeftButtonUp. מאחר שהמנגנון
-        // הזה טיפל (Handled) רק ב-MouseLeftButtonUp כדי לממש "בחירת ספרה
-        // בודדת" משלו, הטיפול הפנימי הרגיל של ה-TextBox ב-Up מעולם לא רץ -
-        // כך שהלכידה שהתחילה ב-Down נשארת פעילה לצמיתות, וכל הלחיצות הבאות
-        // בכל מקום בפאנל ממשיכות "להיתפס" ע"י תיבת הטקסט הזו בלבד (בדיוק
-        // הבאג שדווח: "העכבר נתקע"). התיקון: מטפלים גם ב-Down (כדי שהמנגנון
-        // הדיפולטיבי של TextBox לעולם לא ילכוד את העכבר מלכתחילה), וגם
-        // משחררים במפורש כל לכידה קיימת ב-Up, כרשת ביטחון נוספת.
-        // -----------------------------------------------------------------
-        private static void OnMouseDown(object sender, MouseButtonEventArgs e)
+        private static void OnBeforeTextChanging(TextBox tb, TextBoxBeforeTextChangingEventArgs e)
         {
-            var tb = (TextBox)sender;
-
-            if (!tb.IsKeyboardFocused)
+            if (!s_settingText && tb.FocusState != FocusState.Unfocused)
             {
-                tb.Focus();
+                e.Cancel = true;
             }
-
-            int charIndex = tb.GetCharacterIndexFromPoint(e.GetPosition(tb), true);
-            if (charIndex >= 0)
-            {
-                SelectDigitNear(tb, charIndex);
-            }
-
-            e.Handled = true;
         }
 
-        private static void OnMouseUp(object sender, MouseButtonEventArgs e)
+        // לחיצה או גרירה בעכבר: חוזרים לבחירה של ספרה אחת
+        private static void OnSelectionChanged(object sender, RoutedEventArgs e)
         {
             var tb = (TextBox)sender;
-
-            if (Mouse.Captured == tb)
+            if (!s_settingText && tb.FocusState != FocusState.Unfocused && tb.SelectionLength != 1)
             {
-                tb.ReleaseMouseCapture();
+                SelectDigitNear(tb, tb.SelectionStart);
             }
-
-            e.Handled = true;
         }
 
-        private static void OnPreviewKeyDown(object sender, KeyEventArgs e)
+        private static void OnPreviewKeyDown(object sender, KeyRoutedEventArgs e)
         {
             var tb = (TextBox)sender;
+            VirtualKey key = e.Key;
 
-            if (e.Key == Key.Back || e.Key == Key.Delete)
+            if (key is VirtualKey.Back or VirtualKey.Delete)
             {
                 int pos = CurrentDigitIndex(tb);
                 if (pos >= 0)
@@ -85,58 +57,61 @@ namespace HebrewTaskbarWidget.Controls
                 }
 
                 e.Handled = true;
+                return;
+            }
+
+            if (key is VirtualKey.Left or VirtualKey.Right)
+            {
+                int pos = CurrentDigitIndex(tb);
+                if (pos >= 0)
+                {
+                    int step = key == VirtualKey.Right ? 1 : -1;
+                    int next = pos + step;
+                    if (next >= 0 && next < tb.Text.Length && tb.Text[next] == ':')
+                    {
+                        next += step;
+                    }
+
+                    SelectDigitNear(tb, Math.Clamp(next, 0, tb.Text.Length - 1));
+                }
+
+                e.Handled = true;
+                return;
+            }
+
+            char? digit = key switch
+            {
+                >= VirtualKey.Number0 and <= VirtualKey.Number9 when !IsShiftDown() => (char)('0' + (key - VirtualKey.Number0)),
+                >= VirtualKey.NumberPad0 and <= VirtualKey.NumberPad9 => (char)('0' + (key - VirtualKey.NumberPad0)),
+                _ => null,
+            };
+
+            if (digit is char d)
+            {
+                int pos = CurrentDigitIndex(tb);
+                if (pos >= 0 && IsValidDigitForPosition(tb, pos, d))
+                {
+                    ReplaceDigit(tb, pos, d);
+                    AdvanceToNextDigit(tb, pos);
+                }
+
+                e.Handled = true;
             }
         }
 
-        private static void OnPreviewTextInput(object sender, TextCompositionEventArgs e)
-        {
-            var tb = (TextBox)sender;
+        private static bool IsShiftDown() =>
+            Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift)
+                .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
 
-            if (e.Text.Length != 1 || !char.IsDigit(e.Text[0]))
-            {
-                e.Handled = true;
-                return;
-            }
-
-            int pos = CurrentDigitIndex(tb);
-            if (pos < 0)
-            {
-                e.Handled = true;
-                return;
-            }
-
-            char digit = e.Text[0];
-
-            if (!IsValidDigitForPosition(tb, pos, digit))
-            {
-                e.Handled = true;
-                return;
-            }
-
-            ReplaceDigit(tb, pos, digit);
-            AdvanceToNextDigit(tb, pos);
-
-            e.Handled = true;
-        }
-
-        /// <summary>
-        /// בודקת שהספרה שהוקלדה לא תיצור ערך לא-תקין: דקות (הספרה מיד אחרי
-        /// ה-':') מוגבלות ל-0-5 תמיד; ובתבנית "HH:MM" (שתי ספרות שעה לפני
-        /// ה-':', מזוהה לפי המיקום שלו - 2 - מתאים לשדה שעון אמיתי, לא
-        /// למשך-זמן) גם השעות מוגבלות ל-00-23.
-        /// </summary>
+        /// <summary>עשרות הדקות 0-5 תמיד; בתבנית HH:MM גם השעות עד 23.</summary>
         private static bool IsValidDigitForPosition(TextBox tb, int pos, char digit)
         {
-            bool isMinutesTensDigit = pos > 0 && tb.Text[pos - 1] == ':';
-            if (isMinutesTensDigit)
+            if (pos > 0 && tb.Text[pos - 1] == ':')
             {
                 return digit <= '5';
             }
 
-            int colonIndex = tb.Text.IndexOf(':');
-            bool isTwentyFourHourClockField = colonIndex == 2;
-
-            if (isTwentyFourHourClockField)
+            if (tb.Text.IndexOf(':') == 2)
             {
                 if (pos == 0)
                 {
@@ -152,14 +127,6 @@ namespace HebrewTaskbarWidget.Controls
             return true;
         }
 
-        private static void OnPaste(object sender, DataObjectPastingEventArgs e)
-        {
-            // לא מאפשרים הדבקה חופשית - הייתה עלולה לשבור את תקינות המסכה
-            // (למשל להכניס תווים לא-מספריים, או למחוק את ה-':').
-            e.CancelCommand();
-        }
-
-        /// <summary>אינדקס הספרה שנבחרה/ממוקמת כרגע (מדלג אוטומטית מעל ':') - או -1 אם אין שדה תקין.</summary>
         private static int CurrentDigitIndex(TextBox tb)
         {
             if (tb.Text.Length == 0)
@@ -180,8 +147,8 @@ namespace HebrewTaskbarWidget.Controls
         {
             char[] chars = tb.Text.ToCharArray();
             chars[index] = digit;
-            tb.Text = new string(chars);
-            tb.Select(index, 1);
+            SetText(tb, new string(chars));
+            Select(tb, index);
         }
 
         private static void AdvanceToNextDigit(TextBox tb, int fromIndex)
@@ -192,7 +159,7 @@ namespace HebrewTaskbarWidget.Controls
                 next += 1;
             }
 
-            tb.Select(next < tb.Text.Length ? next : fromIndex, 1);
+            Select(tb, next < tb.Text.Length ? next : fromIndex);
         }
 
         private static void SelectDigitNear(TextBox tb, int index)
@@ -208,7 +175,33 @@ namespace HebrewTaskbarWidget.Controls
                 pos = pos + 1 < tb.Text.Length ? pos + 1 : pos - 1;
             }
 
-            tb.Select(Math.Max(pos, 0), 1);
+            Select(tb, Math.Max(pos, 0));
+        }
+
+        private static void SetText(TextBox tb, string text)
+        {
+            s_settingText = true;
+            try
+            {
+                tb.Text = text;
+            }
+            finally
+            {
+                s_settingText = false;
+            }
+        }
+
+        private static void Select(TextBox tb, int index)
+        {
+            s_settingText = true;
+            try
+            {
+                tb.Select(index, 1);
+            }
+            finally
+            {
+                s_settingText = false;
+            }
         }
     }
 }

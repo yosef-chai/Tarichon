@@ -4,38 +4,12 @@ using HebrewTaskbarWidget.Models;
 
 namespace HebrewTaskbarWidget.Services
 {
-    /// <summary>
-    /// מקור אמת יחיד ל"עכשיו" בכל האפליקציה, וכן לפורמט תצוגת השעה (12/24 שעות,
-    /// עם/בלי שניות) - כדי שכל מקומות התצוגה (הוידג'ט, תצוגת שולחן העבודה, לוח
-    /// הזמנים, ההתראות) יהיו עקביים, ויכבדו יחד את הגדרות "תאריך ושעה" בלשונית
-    /// "מיקום וזמנים".
-    ///
-    /// כאשר UseManualDateTime מופעל, "עכשיו" אינו מוקפא בתאריך/שעה שנבחרו -
-    /// הזמן ממשיך לזרום קדימה כרגיל החל מהרגע שבו העוגן נקבע (ManualDateTimeBaseTicks
-    /// יחד עם ManualDateTimeSetAtUtcTicks), בדיוק כמו שעון רגיל שכוונן ידנית.
-    /// </summary>
+    /// <summary>מקור יחיד ל"עכשיו" ולפורמט השעה בכל התוכנה.
+    /// בתאריך ושעה ידניים הזמן ממשיך לזרום מהעוגן, כמו שעון שכוונן ידנית.</summary>
     public static class AppTimeService
     {
-        /// <summary>
-        /// שיבוט של CultureInfo.CurrentCulture עם הלוח (Calendar) נעול במפורש
-        /// ל-GregorianCalendar - לשימוש בכל מקום שאמור להציג תאריך "לועזי"
-        /// (הוידג'ט, תצוגת שולחן העבודה) באמצעות DateTime.ToString(...).
-        ///
-        /// למה זה נחוץ: אם המשתמש הגדיר ב-Windows "לוח שנה" (Calendar) עברי
-        /// בהגדרות אזור (Region) - הגדרה נפרדת לגמרי משפת התצוגה - אז
-        /// CultureInfo.CurrentCulture.DateTimeFormat.Calendar עצמו הופך
-        /// להיות HebrewCalendar. במצב כזה, DateTime.ToString(..., CultureInfo.CurrentCulture)
-        /// "לועזי" בשמו בלבד היה בפועל מציג את התאריך *העברי* (גם עם פורמט
-        /// מותאם-אישית כמו "dd/MM/yyyy", לא רק "d" הסטנדרטי - שדות היום/חודש/
-        /// שנה תמיד נפתרים דרך ה-Calendar של ה-DateTimeFormatInfo האפקטיבי) -
-        /// בדיוק בחלק שאמור תמיד להציג את הלועזי. שימוש בזה במקום ב-
-        /// CultureInfo.CurrentCulture ישירות משמר את פורמט האזור (סדר יום/
-        /// חודש/שנה, מפרידים וכו') אך מבטיח שהמספרים המוצגים תמיד יהיו לפי
-        /// הלוח הלועזי, ללא תלות בהגדרת "לוח שנה" הנוכחית ב-Windows.
-        ///
-        /// מחושב מחדש בכל קריאה (לא נשמר סטטית) כדי לשקף נכון גם שינוי
-        /// הגדרות אזוריות תוך כדי ריצת התוכנה (נדיר, אך זול - שיבוט CultureInfo בודד).
-        /// </summary>
+        /// <summary>התרבות הנוכחית עם GregorianCalendar נעול: כשבאזור של Windows מוגדר לוח עברי,
+        /// ToString מציג אחרת תאריך עברי גם בפורמט מותאם. מחושב בכל קריאה כדי לשקף שינוי הגדרות.</summary>
         public static CultureInfo GregorianDisplayCulture
         {
             get
@@ -85,7 +59,10 @@ namespace HebrewTaskbarWidget.Services
                 ? (includeSeconds ? "h:mm:ss tt" : "h:mm tt")
                 : (includeSeconds ? "HH:mm:ss" : "HH:mm");
 
-            return time.ToString(pattern, CultureInfo.InvariantCulture);
+            string text = time.ToString(pattern, CultureInfo.InvariantCulture);
+
+            // "1:05 PM" בתוך טקסט עברי מתהפך ל-"PM 1:05"; סימני LRM שומרים על הסדר
+            return use12Hour ? $"‎{text}‎" : text;
         }
     }
 }

@@ -98,25 +98,32 @@ public class AppThemeTests
         Assert.Equal(expected, AppTheme.ContrastRatio(a, b), 2);
     }
 
-    // ברירות המחדל ב-XAML חייבות להיות זהות לפלטה הבהירה, אחרת יהיה הבהוב צבע לפני ש-Apply רץ
+    // ThemeDictionaries ב-XAML חייבים להיות זהים לפלטה בקוד (בהיר וכהה), וניגודיות גבוהה מגדירה כל מפתח
     [Fact]
-    public void SettingsThemeXamlDefaults_MatchLightPalette()
+    public void SettingsThemeXaml_MatchesPalette_InLightAndDark()
     {
         XDocument doc = XDocument.Load(RepoPaths.SourceFile("Themes", "SettingsTheme.xaml"));
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
 
-        Dictionary<string, string> xamlBrushes = doc.Root!
-            .Elements()
-            .Where(e => e.Name.LocalName == "SolidColorBrush")
-            .ToDictionary(e => (string)e.Attribute(x + "Key")!, e => (string)e.Attribute("Color")!);
+        Dictionary<string, string> Brushes(string theme) => doc.Root!
+            .Elements().Single(e => e.Name.LocalName == "ResourceDictionary.ThemeDictionaries")
+            .Elements().Single(e => (string?)e.Attribute(x + "Key") == theme)
+            .Elements().Where(e => e.Name.LocalName == "SolidColorBrush")
+            .ToDictionary(e => (string)e.Attribute(x + "Key")!, e => (string?)e.Attribute("Color") ?? "");
 
-        IReadOnlyDictionary<string, string> light = AppTheme.GetPalette(dark: false);
-
-        foreach (string key in AppTheme.RequiredKeys)
+        foreach ((string theme, bool dark) in new[] { ("Light", false), ("Dark", true) })
         {
-            Assert.True(xamlBrushes.ContainsKey(key), $"SettingsTheme.xaml לא מגדיר את {key}");
-            Assert.Equal(light[key].ToUpperInvariant(), xamlBrushes[key].ToUpperInvariant());
+            Dictionary<string, string> xaml = Brushes(theme);
+            IReadOnlyDictionary<string, string> palette = AppTheme.GetPalette(dark);
+            foreach (string key in AppTheme.RequiredKeys)
+            {
+                Assert.True(xaml.ContainsKey(key), $"SettingsTheme.xaml ({theme}) לא מגדיר את {key}");
+                Assert.True(AppTheme.ParseColor(palette[key]) == AppTheme.ParseColor(xaml[key]), $"{theme}/{key}: בקוד {palette[key]}, ב-XAML {xaml[key]}");
+            }
         }
+
+        Dictionary<string, string> highContrast = Brushes("HighContrast");
+        Assert.All(AppTheme.RequiredKeys, key => Assert.True(highContrast.ContainsKey(key), $"HighContrast לא מגדיר את {key}"));
     }
 
     // כל חלון בתוכנה חייב למזג את ערכת העיצוב המשותפת ולא להגדיר צבעים קשיחים משלו
@@ -144,6 +151,16 @@ public class AppThemeTests
         string xaml = File.ReadAllText(RepoPaths.SourceFile(file.Split('/')));
         MatchCollection colors = Regex.Matches(xaml, "(Color|Background|Foreground|BorderBrush|Fill)=\"#[0-9A-Fa-f]{6,8}\"");
         Assert.True(colors.Count == 0, $"צבעים קשיחים ב-{file}: {string.Join(", ", colors.Select(m => m.Value))}");
+    }
+
+    // תפריט ההקשר של הוידג'ט: חמישה פריטים, ולכל אחד סמליל
+    [Fact]
+    public void MainWindowXaml_ContextMenuItemsHaveIcons()
+    {
+        string xaml = File.ReadAllText(RepoPaths.SourceFile("MainWindow.xaml"));
+        MatchCollection items = Regex.Matches(xaml, "<MenuFlyoutItem .*?</MenuFlyoutItem>", RegexOptions.Singleline);
+        Assert.Equal(5, items.Count);
+        Assert.All(items, m => Assert.Matches("<FontIcon Glyph=\"&#x[0-9A-F]{4};\"", m.Value));
     }
 
     private static void AssertContrast(IReadOnlyDictionary<string, string> p, string fg, string bg)

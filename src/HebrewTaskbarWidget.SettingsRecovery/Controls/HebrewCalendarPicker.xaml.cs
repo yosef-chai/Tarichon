@@ -1,40 +1,38 @@
-using System;
-using System.Windows;
-using System.Windows.Automation;
-using System.Windows.Controls;
 using HebrewTaskbarWidget.Models;
 using HebrewTaskbarWidget.Services;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 
 namespace HebrewTaskbarWidget.Controls
 {
     /// <summary>
-    /// בורר תאריך בפריסה עברית, עם מעבר בין לוח עברי ללוח לועזי. בשני המצבים כל תא מציג
-    /// גם את היום המקביל בלוח השני, וימים עם מועד מסומנים בנקודה (שם המועד ב-ToolTip).
-    /// הפקד עובד תמיד מול DateTime לועזי; הרשת עצמה נבנית ב-CalendarMonthBuilder.
+    /// לוח שנה בעיצוב Windows 11: עברי, לועזי, או לועזי ומתחת לכל יום היום העברי (כמו "לוח נוסף").
+    /// רשת מותאמת ולא CalendarView, כי זה לא מציג תאריך עברי בגימטריה.
     /// </summary>
     public partial class HebrewCalendarPicker : UserControl
     {
-        /// <summary>גובה תא (42) ועוד השוליים שלו - ראו DayCellButtonStyle.</summary>
-        internal const double DayRowHeight = 44;
+        /// <summary>גובה שורה ברשת (תא של 40 ועוד מרווח).</summary>
+        internal const double DayRowHeight = 42;
 
         private int _displayedYear;
         private int _displayedMonth;
-        private bool _suppressModeEvent;
 
         public DateTime? SelectedDate { get; private set; }
 
-        public CalendarSystem Mode { get; private set; } = CalendarSystem.Hebrew;
+        public CalendarDisplayMode DisplayMode { get; private set; } = CalendarDisplayMode.Both;
+
+        /// <summary>הלוח שלפיו בנויה הרשת: עברי רק בתצוגת "עברי", אחרת לועזי.</summary>
+        public CalendarSystem Mode => DisplayMode == CalendarDisplayMode.Hebrew ? CalendarSystem.Hebrew : CalendarSystem.Gregorian;
 
         /// <summary>מופעל כשבוחרים יום ברשת (לא בניווט בין חודשים).</summary>
         public event EventHandler<DateTime>? DateSelected;
 
-        /// <summary>מופעל כשהמשתמש מחליף בין לוח עברי ללועזי.</summary>
-        public event EventHandler<CalendarSystem>? ModeChanged;
-
         public HebrewCalendarPicker()
         {
             InitializeComponent();
-            SetModeRadio(Mode);
         }
 
         /// <summary>מציג את החודש שמכיל את התאריך ומסמן אותו כנבחר.</summary>
@@ -45,51 +43,12 @@ namespace HebrewTaskbarWidget.Controls
             Rebuild();
         }
 
-        /// <summary>מחליף לוח בלי להפעיל ModeChanged (לטעינת העדפה שמורה).</summary>
-        public void SetMode(CalendarSystem mode)
+        /// <summary>מחליף תצוגה ונשאר על החודש של היום הנבחר.</summary>
+        public void SetMode(CalendarDisplayMode mode)
         {
-            Mode = mode;
-            SetModeRadio(mode);
-            (_displayedYear, _displayedMonth) = CalendarMonthBuilder.MonthContaining(mode, SelectedDate ?? AppTimeService.Today());
+            DisplayMode = mode;
+            (_displayedYear, _displayedMonth) = CalendarMonthBuilder.MonthContaining(Mode, SelectedDate ?? AppTimeService.Today());
             Rebuild();
-        }
-
-        private void SetModeRadio(CalendarSystem mode)
-        {
-            _suppressModeEvent = true;
-            HebrewModeRadio.IsChecked = mode == CalendarSystem.Hebrew;
-            GregorianModeRadio.IsChecked = mode == CalendarSystem.Gregorian;
-            _suppressModeEvent = false;
-        }
-
-        private void ModeRadio_Checked(object sender, RoutedEventArgs e)
-        {
-            if (_suppressModeEvent)
-            {
-                return;
-            }
-
-            CalendarSystem mode = GregorianModeRadio.IsChecked == true ? CalendarSystem.Gregorian : CalendarSystem.Hebrew;
-            if (mode == Mode)
-            {
-                return;
-            }
-
-            // שומרים על החודש שמוצג כרגע: עוברים לחודש בלוח השני שמכיל את אמצע החודש הנוכחי.
-            DateTime anchor = SelectedDate ?? AppTimeService.Today();
-            if (_displayedYear != 0)
-            {
-                (DateTime first, DateTime last) = CalendarMonthBuilder.GetMonthRange(Mode, _displayedYear, _displayedMonth);
-                if (anchor < first || anchor > last)
-                {
-                    anchor = first.AddDays((last - first).Days / 2);
-                }
-            }
-
-            Mode = mode;
-            (_displayedYear, _displayedMonth) = CalendarMonthBuilder.MonthContaining(mode, anchor);
-            Rebuild();
-            ModeChanged?.Invoke(this, mode);
         }
 
         private void PrevMonthButton_Click(object sender, RoutedEventArgs e) => StepMonth(-1);
@@ -100,6 +59,28 @@ namespace HebrewTaskbarWidget.Controls
         {
             (_displayedYear, _displayedMonth) = CalendarMonthBuilder.Step(Mode, _displayedYear, _displayedMonth, delta);
             Rebuild();
+            AnimateMonthChange(delta);
+        }
+
+        /// <summary>החודש החדש נכנס מלמטה (הבא) או מלמעלה (הקודם), כמו בלוח השנה של Windows 11.</summary>
+        private void AnimateMonthChange(int delta)
+        {
+            var transform = new TranslateTransform();
+            DaysGrid.RenderTransform = transform;
+
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var duration = new Duration(TimeSpan.FromMilliseconds(200));
+            var slide = new DoubleAnimation { From = 16 * Math.Sign(delta), To = 0, Duration = duration, EasingFunction = ease };
+            var fade = new DoubleAnimation { From = 0.3, To = 1, Duration = duration, EasingFunction = ease };
+            Storyboard.SetTarget(slide, transform);
+            Storyboard.SetTargetProperty(slide, "Y");
+            Storyboard.SetTarget(fade, DaysGrid);
+            Storyboard.SetTargetProperty(fade, "Opacity");
+
+            var storyboard = new Storyboard();
+            storyboard.Children.Add(slide);
+            storyboard.Children.Add(fade);
+            storyboard.Begin();
         }
 
         private void Rebuild()
@@ -110,13 +91,16 @@ namespace HebrewTaskbarWidget.Controls
             }
 
             CalendarMonthView view = CalendarMonthBuilder.Build(Mode, _displayedYear, _displayedMonth);
+            bool both = DisplayMode == CalendarDisplayMode.Both;
             MonthYearText.Text = view.Title;
+            // החודשים בלוח השני: בעברי הלועזיים, ב"עברי ולועזי" העבריים
             SubtitleText.Text = view.Subtitle;
+            SubtitleText.Visibility = DisplayMode == CalendarDisplayMode.Gregorian ? Visibility.Collapsed : Visibility.Visible;
 
             PrevMonthButton.IsEnabled = CalendarMonthBuilder.Step(Mode, _displayedYear, _displayedMonth, -1) != (_displayedYear, _displayedMonth);
             NextMonthButton.IsEnabled = CalendarMonthBuilder.Step(Mode, _displayedYear, _displayedMonth, 1) != (_displayedYear, _displayedMonth);
 
-            // שורות בגובה קבוע (גם אם שורה ריקה בקצה הטווח הנתמך), כדי שגובה הלוח לא ישתנה
+            // שורות בגובה קבוע (גם ריקות בקצה הטווח), כדי שגובה הלוח לא ישתנה
             DaysGrid.Children.Clear();
             DaysGrid.RowDefinitions.Clear();
             for (int r = 0; r < view.RowCount; r++)
@@ -125,28 +109,74 @@ namespace HebrewTaskbarWidget.Controls
             }
 
             DateTime today = AppTimeService.Today();
-            var style = (Style)FindResource("DayCellButtonStyle");
+            var style = (Style)Resources["DayCellButtonStyle"];
 
             foreach (CalendarDayCell cell in view.Cells)
             {
                 string? holiday = HolidayCalendar.GetDisplayText(cell.Date, HolidayDisplayContext.Popup);
 
+                // התא עצמו ב-DataContext; Tag הוא המצב (Selected / Today)
                 var button = new Button
                 {
-                    Content = cell,
+                    Content = BuildCellContent(cell, both, cell.Date == today),
+                    DataContext = cell,
                     Style = style,
                     Tag = SelectedDate == cell.Date ? "Selected" : (cell.Date == today ? "Today" : null),
-                    ToolTip = holiday,
                 };
+                if (holiday is not null)
+                {
+                    ToolTipService.SetToolTip(button, holiday);
+                }
+
                 AutomationProperties.SetName(button, BuildAccessibleName(cell, holiday));
 
                 DateTime date = cell.Date;
                 button.Click += (_, _) => SelectDate(date);
 
+                // המצבים חיים בתבנית: מוחלים מיד אם היא כבר קיימת, ובכל טעינה
+                bool hasHoliday = holiday is not null;
+                button.Loaded += (_, _) => ApplyCellStates(button, cell, hasHoliday, today);
+
                 Grid.SetRow(button, cell.Row);
                 Grid.SetColumn(button, cell.Column);
                 DaysGrid.Children.Add(button);
+                ApplyCellStates(button, cell, hasHoliday, today);
             }
+        }
+
+        private static StackPanel BuildCellContent(CalendarDayCell cell, bool withSecondary, bool isToday)
+        {
+            var panel = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+            panel.Children.Add(new TextBlock
+            {
+                Text = cell.PrimaryLabel,
+                FontSize = withSecondary ? 13 : 14,
+                LineHeight = withSecondary ? 15 : 18,
+                LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
+                HorizontalAlignment = HorizontalAlignment.Center,
+            });
+            if (withSecondary)
+            {
+                panel.Children.Add(new TextBlock
+                {
+                    Text = cell.SecondaryLabel,
+                    FontSize = 9.5,
+                    Opacity = isToday ? 1 : 0.75, // על מילוי ההדגשה של היום מעומעם מדי לקריאה
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                });
+            }
+
+            return panel;
+        }
+
+        /// <summary>היום מסומן במילוי הדגשה, יום נבחר אחר בטבעת, כמו ב-Windows 11.</summary>
+        private static void ApplyCellStates(Button button, CalendarDayCell cell, bool hasHoliday, DateTime today)
+        {
+            button.ApplyTemplate();
+            string state = cell.Date == today ? "Today" : (button.Tag as string == "Selected" ? "Selected" : "RegularDay");
+            VisualStateManager.GoToState(button, state, false);
+            VisualStateManager.GoToState(button, hasHoliday ? "Holiday" : "NoHoliday", false);
+            VisualStateManager.GoToState(button, cell.IsInDisplayedMonth || state != "RegularDay" ? "InMonth" : "OutOfMonth", false);
         }
 
         private void SelectDate(DateTime date)
@@ -155,6 +185,11 @@ namespace HebrewTaskbarWidget.Controls
             (_displayedYear, _displayedMonth) = CalendarMonthBuilder.MonthContaining(Mode, date);
             Rebuild();
             DateSelected?.Invoke(this, date);
+
+            // הרשת נבנתה מחדש; הפוקוס נשאר על היום שנבחר כדי שאפשר להמשיך במקלדת
+            DaysGrid.Children.OfType<Button>()
+                .FirstOrDefault(b => b.DataContext is CalendarDayCell c && c.Date == date)
+                ?.Focus(FocusState.Programmatic);
         }
 
         private static string BuildAccessibleName(CalendarDayCell cell, string? holiday)

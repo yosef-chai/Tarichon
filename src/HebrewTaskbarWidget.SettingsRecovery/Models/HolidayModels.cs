@@ -59,11 +59,8 @@ namespace HebrewTaskbarWidget.Models
         Walled,
     }
 
-    /// <summary>
-    /// מועד אחד ביום מסוים. Key הוא מזהה יציב באנגלית (לבדיקות), Name הוא הטקסט המוצג,
-    /// ו-NameWithDayNumber הוא הגרסה עם מספר היום (חנוכה, חול המועד, ראש חודש של יומיים).
-    /// Minhag מוגדר רק למועד שתלוי במנהג הקהילה.
-    /// </summary>
+    /// <summary>מועד ביום מסוים. Key מזהה יציב באנגלית; NameWithDayNumber כולל את מספר היום.
+    /// Minhag מוגדר רק למועד שתלוי במנהג.</summary>
     public sealed record HolidayEvent(
         string Key,
         string Name,
@@ -96,7 +93,6 @@ namespace HebrewTaskbarWidget.Models
         public bool ShowIsruChag { get; set; } = false;
         public bool ShowYomKippurKatan { get; set; } = false;
         public bool ShowLeilSelichot { get; set; } = false;
-        public bool ShowCommunityCustoms { get; set; } = true;
         public bool ShowBehab { get; set; } = false;
 
         /// <summary>מספר היום בחנוכה ובחול המועד, למשל "חנוכה (יום ג')".</summary>
@@ -120,13 +116,16 @@ namespace HebrewTaskbarWidget.Models
             HolidayCategory.IsruChag => ShowIsruChag,
             HolidayCategory.YomKippurKatan => ShowYomKippurKatan,
             HolidayCategory.LeilSelichot => ShowLeilSelichot,
-            HolidayCategory.CommunityCustom => ShowCommunityCustoms,
             HolidayCategory.Behab => ShowBehab,
             _ => true,
         };
 
-        /// <summary>האם להציג את המועד - לפי הקטגוריה ולפי המנהג ההלכתי שנבחר.</summary>
-        public bool IsVisible(HolidayEvent holiday) =>
-            IsVisible(holiday.Category) && (holiday.Minhag is null || holiday.Minhag == Minhag);
+        /// <summary>לפי הקטגוריה והמנהג. סליחות מב' באלול ומימונה כלולות במנהג עדות המזרח, בלי הגדרה נפרדת.</summary>
+        public bool IsVisible(HolidayEvent holiday) => holiday.Minhag switch
+        {
+            null => IsVisible(holiday.Category),
+            CommunityMinhag.Sephardi => Minhag == CommunityMinhag.Sephardi,
+            _ => holiday.Minhag == Minhag && IsVisible(holiday.Category),
+        };
     }
 }

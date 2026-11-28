@@ -31,24 +31,8 @@ namespace HebrewTaskbarWidget.Services
         public int? LuachCandleLightingMinutes { get; init; }
     }
 
-    /// <summary>
-    /// ההגדרות ההלכתיות של כל שיטת חישוב. כל ההגדרות של הלוחות נבדקו מול
-    /// זמנים שפורסמו בפועל (ראו ZmanimMethodsTests):
-    ///
-    /// אור החיים - לפי הקוד של "זמני יוסף" (Zemaneh-Yosef, שנבנה לשחזר את
-    /// הלוח ונבדק מול צוות הלוח) ולפי אתר הלוח (maor.orhachaim.org). שעה
-    /// זמנית אחת היא (שקיעה - הנץ) / 12, מהנץ והשקיעה מהגובה. כל השאר נגזר
-    /// ממנה: עלות השחר 72 דקות זמניות לפני הנץ, משיכיר 66, צאת הכוכבים 13.5
-    /// אחרי השקיעה, רבנו תם 72. פלג המנחה לפי ילקוט יוסף: 1.25 שעות לפני צאת
-    /// הכוכבים. הדלקת נרות 20 דקות (40 בירושלים), צאת שבת 30 דקות.
-    ///
-    /// עתים לבינה - לפי מאגר ההגדרות של הלוח (itimlabina.co.il) ומבוא הדיוק
-    /// של הרב גלויברמן. "X דקות במעלות" הוא עומק השמש שבו היא נמצאת X דקות
-    /// לפני הזריחה ביום השוויון בירושלים, ונמדד מתחת לאופק הנראה (כלומר
-    /// בתוספת 0.8333° של שבירה וחצי קוטר): 90 = 19.80°, 72 = 16.05°, 18 =
-    /// 4.66°. מעלות "רגילות" (6.45°, 8.5°, 11.5°) הן גיאומטריות. השעות
-    /// הזמניות וחצות מהנץ והשקיעה המישוריים, גם בירושלים.
-    /// </summary>
+    /// <summary>אור החיים: שעה זמנית מהנץ והשקיעה מהגובה. עתים לבינה: "X דקות במעלות" נמדד מהאופק הנראה
+    /// (90 = 19.80°, 72 = 16.05°, 18 = 4.66°), שעות זמניות מהמישור. נבדק מול ZmanimMethodsTests.</summary>
     public static class ZmanimMethods
     {
         /// <summary>השיטות שאפשר לבחור, לפי סדר הופעתן בתיבות הבחירה.</summary>
@@ -100,9 +84,7 @@ namespace HebrewTaskbarWidget.Services
         public static bool IsLuach(ZmanCalculationMethod method) =>
             method is ZmanCalculationMethod.OrHaChaim or ZmanCalculationMethod.ItimLeBina;
 
-        // --- מנהגי ערים בעתים לבינה ---
-        // המפתח הוא שם המיקום כפי שהוא מופיע ברשימת הערים בהגדרות. עיר שאינה
-        // ברשימה (או מיקום ידני) מקבלת את ברירת המחדל של הלוח.
+        // --- מנהגי ערים בעתים לבינה, לפי שם המיקום ברשימת הערים. עיר אחרת מקבלת את ברירת המחדל ---
 
         private static readonly ItimCityProfile ItimIsraelDefault = new(false, 20, false);
         private static readonly ItimCityProfile ItimAbroadDefault = new(false, 18, false);
@@ -207,9 +189,7 @@ namespace HebrewTaskbarWidget.Services
             t[ZmanimCalendar.NameAlotHaShachar] = alot;
             t[ZmanimCalendar.NameMisheyakir] = sr.AddMinutes(-1.1 * h);
 
-            // הלוח מדפיס את הנץ הנראה (לוח ביכורי יוסף), שתלוי בהרים שמסביב.
-            // הנץ מהגובה מוקדם ממנו בכמה דקות, והנץ במישור קרוב אליו ואינו
-            // מוקדם ממנו - ולכן הוא המוצג. השעות הזמניות נשארות מהנץ מהגובה.
+            // הלוח מדפיס את הנץ הנראה; הנץ במישור קרוב אליו ולכן מוצג. השעות הזמניות מהנץ מהגובה.
             t[ZmanimCalendar.NameNetz] = sun.Event(AstronomicalCalculator.SunriseZenith, rising: true) ?? sr;
             t[ZmanimCalendar.NameSofZmanKriatShmaMga] = alot.AddMinutes(3 * mgaHour);
             t[ZmanimCalendar.NameSofZmanTefilaMga] = alot.AddMinutes(4 * mgaHour);
@@ -316,11 +296,7 @@ namespace HebrewTaskbarWidget.Services
             return hour is null ? null : start!.Value.AddMinutes(hour.Value * hours);
         }
 
-        /// <summary>
-        /// תוספת הגובה ששימשה בתוכנה מאז ומעולם (0.0347 * שורש הגובה, במעלות).
-        /// היא גדולה מעט מהנוסחה הגיאומטרית, ומשחזרת טוב יותר את הנץ והשקיעה
-        /// מהגובה של אור החיים (שמחושבים מהנקודה הגבוהה בעיר).
-        /// </summary>
+        /// <summary>0.0347 * שורש הגובה: גדול מהגיאומטרי, ומשחזר טוב יותר את הנץ והשקיעה מהגובה של אור החיים.</summary>
         private static double AppDipDegrees(double elevationMeters) =>
             elevationMeters <= 0 ? 0 : 0.0347 * Math.Sqrt(elevationMeters);
 

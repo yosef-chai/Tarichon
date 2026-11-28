@@ -19,53 +19,40 @@
 
 ## דרישות מערכת
 
-- Windows 10 (מומלץ 1809 ומעלה) או Windows 11
-- לבנייה מקוד המקור: [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) (חינמי)
-- להרצה בלבד (אם תבנו גרסת **self-contained**, ראו למטה): אין צורך ב-.NET מותקן מראש
+- Windows 10 גרסה 1809 ומעלה, או Windows 11
+- להרצה: אין צורך להתקין דבר. ‎.NET ו-Windows App SDK כלולים בתוכנה
+- לבנייה מקוד המקור: [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), ו-Visual Studio עם רכיב C++‎ (לקובץ `HebrewTaskbarWidgetSettings.exe`, שנבנה ב-Native AOT)
 
 ## בנייה והרצה
 
-1. התקינו את .NET 8 SDK.
-2. פתחו את `HebrewTaskbarWidget.sln` ב-Visual Studio 2022 (ומעלה) **או** הריצו משורת הפקודה מתיקיית הפרוייקט:
+הממשק כתוב ב-WinUI 3 (Windows App SDK), בעיצוב Windows 11, עם תמיכה מלאה בבהיר, בכהה ובניגודיות גבוהה.
 
-   ```powershell
-   dotnet build -c Release
-   ```
+```powershell
+dotnet build src\HebrewTaskbarWidget.SettingsRecovery\HebrewTaskbarWidget.csproj -c Release -p:Platform=x64
+```
 
-   הפעולה בונה **שני** קבצי הרצה: `HebrewTaskbarWidget.exe` (הוידג'ט
-   הראשי) ו-`HebrewTaskbarWidgetSettings.exe` (גישה רשמית לפאנל ההגדרות,
-   ראו בהמשך) - שני קבצי ה-.csproj (וכל קוד המקור המשותף) יושבים יחד
-   באותה תיקייה, `src\HebrewTaskbarWidget.SettingsRecovery\` (ראו "מבנה
-   הפרוייקט" למטה).
+הרצת הוידג'ט מקוד המקור:
 
-3. להרצה ישירה של הוידג'ט הראשי:
+```powershell
+dotnet run --project src\HebrewTaskbarWidget.SettingsRecovery\HebrewTaskbarWidget.csproj -p:Platform=x64
+```
 
-   ```powershell
-   dotnet run --project src\HebrewTaskbarWidget.SettingsRecovery\HebrewTaskbarWidget.csproj
-   ```
+בדיקות (בדיקות הממשק רצות בתוך התוכנה, על שולחן עבודה נפרד של Windows, בלי להופיע על המסך):
 
-4. לבניית קובץ הרצה עצמאי (exe יחיד, לא דורש .NET מותקן במחשב היעד):
+```powershell
+dotnet test tests\HebrewTaskbarWidget.Tests
+```
 
-   ```powershell
-   dotnet publish src\HebrewTaskbarWidget.SettingsRecovery\HebrewTaskbarWidget.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
-   ```
-
-   קובץ ה-exe שנוצר יופיע בתיקייה `src\HebrewTaskbarWidget.SettingsRecovery\bin\Release\net8.0-windows\win-x64\publish\`.
+קובץ התקנה (Inno Setup 6): `installer\build-installer.ps1`, ו-`-All` מוסיף גם גרסה ניידת (zip).
 
 ## מבנה הפרוייקט
 
-מגרסה 0.5.3, שני קבצי ה-.csproj (`HebrewTaskbarWidget.csproj` - הוידג'ט
-הראשי, ו-`HebrewTaskbarWidget.SettingsRecovery.csproj` - כלי הגישה
-העצמאי להגדרות) יושבים יחד באותה תיקייה פיזית בדיוק,
-`src\HebrewTaskbarWidget.SettingsRecovery\`, יחד עם כל קוד המקור
-המשותף (Assets, Controls, Interop, Models, Services, VoiceAnnouncements
-וכו') - זאת כדי לבטל כפילות תיקיות מיותרת שהייתה קיימת קודם (שתי תיקיות
-נפרדות, שכל אחת "הרגישה" כאילו מכילה עותק שלם של האפליקציה). שני
-הקבצים עדיין מקומפלים לשני קבצי הרצה נפרדים לגמרי - פרוייקט
-`HebrewTaskbarWidget.SettingsRecovery.csproj` מגדיר `ProjectReference`
-לפרוייקט הראשי (השני, שיושב לצדו ממש) ומוסיף רק את שני הקבצים הייעודיים
-לו (`SettingsRecoveryApp.xaml`/`.xaml.cs`), עם נתיבי `bin`/`obj` נפרדים
-כדי לא להתנגש עם הפרוייקט הראשי.
+כל קוד המקור ב-`src\HebrewTaskbarWidget.SettingsRecovery\`:
+
+- `HebrewTaskbarWidget.csproj`: התוכנה (`HebrewTaskbarWidget.exe`). עם הארגומנט `--settings` היא פותחת רק את פאנל ההגדרות.
+- `HebrewTaskbarWidget.SettingsRecovery.csproj`: ‏`HebrewTaskbarWidgetSettings.exe`, קובץ קטן שמפעיל את התוכנה עם `--settings`.
+- `Themes\SettingsTheme.xaml`: פלטת הצבעים (בהיר, כהה, ניגודיות גבוהה) והסגנונות המשותפים.
+- `SelfTests\`: בדיקות הממשק שרצות בתוך התוכנה (רק בבניית Debug).
 
 ## הרצה אוטומטית עם הפעלת Windows
 
@@ -92,16 +79,17 @@
 
 ## איך זה עובד (תמצית טכנית)
 
-- **מיקום:** הוידג'ט מאתר את חלון שעון המערכת בשורת המשימות באמצעות Win32 API,
-  עם חיפוש **רקורסיבי** בכל עץ החלונות (`EnumChildWindows`) - כדי לאתר את
-  `TrayClockWClass` גם כשהוא מקונן עמוק מאחורי מארחי XAML Islands (כפי שקורה
-  ב-Windows 11). **ברירת המחדל: מעל שורת המשימות** - הוידג'ט ממוקם באזור
-  שולחן העבודה ממש מעל השעון, מיושר לצד שנבחר (ימין כברירת מחדל), באזור
-  שלעולם אינו חופף לסמלי המגש הקיימים. מצב חלופי ("בתוך גובה שורת המשימות,
-  לצד השעון") זמין בהגדרות למי שרוצה לנסות, אך עלול לחפוף אם אין שטח פנוי
-  אמיתי בפריסת שורת המשימות הספציפית (ראו "מגבלות ידועות" למטה). המיקום
-  תמיד מהודק לגבולות המסך, ונבדק ומתעדכן כל חצי שנייה כך שהוידג'ט ממשיך
-  "לעקוב" גם אם שורת המשימות זזה/שינתה גודל/הופעלה מחדש.
+- **מיקום** (`Services/TaskbarClockLocator.cs`): כברירת מחדל הוידג'ט צמוד
+  לכפתור "^" במגש, שמאותר ב-UI Automation; בלי כפתור כזה הוא נצמד לקצה המגש.
+  המיקום מהודק לגבולות המסך ונבדק כל חצי שנייה, כך שהוידג'ט עוקב אחרי שורת
+  המשימות גם כשהיא זזה, משנה גודל או עולה מחדש.
+- **החלפת השעון של Windows** (`Services/WindowsClockVisibilityService.cs`):
+  ב-Windows 11 (מ-22621.2361) דרך המתג "הצג שעה ותאריך במגש המערכת" של Windows:
+  הערך `ShowSystrayDateTimeValueName` תחת `HKCU\...\Explorer\Advanced`, ש-Explorer
+  מחיל מיד, בלי רווח ובלי הפעלה מחדש. הערך המקורי נרשם לפני השינוי ב-
+  `HKCU\Software\Tarichon`, וחוזר ביציאה, בקריסה, בעדכון, בכיבוי המחשב, כשהוידג'ט
+  מוסתר ובהסרה. מי שמדליק את השעון בהגדרות Windows מכבה בכך את ההחלפה. ב-Windows 10
+  מוסתר חלון השעון עצמו (`TrayClockWClass`).
 - **הישארות מעל שורת המשימות** (`Services/TaskbarZOrderGuard.cs`): שורת
   המשימות היא הבעלים (Owner) של חלון הוידג'ט, ולכן Windows שומר אותו תמיד
   מעליה - גם כש-Explorer מעלה אותה בלחיצה עליה, וגם כשתפריט ההתחל פתוח
@@ -110,7 +98,7 @@
   (למשל רגע אחרי ש-Explorer עלה מחדש), השומר מקשיב לאירועי שינוי סדר החלונות
   ומחזיר את הוידג'ט מעל שורת המשימות מיד. כל מה שפונה ל-Explorer (מדידת
   מיקום כפתור "^" ב-UI Automation, הסתרת השעון) רץ ברקע או בלי להמתין לו.
-- **שקיפות:** החלון עצמו שקוף לחלוטין (`AllowsTransparency`), כך שרואים דרכו את
+- **שקיפות:** החלון עצמו שקוף לחלוטין (רקע שקוף של WinUIEx), כך שרואים דרכו את
   צבע הרקע האמיתי של שורת המשימות. מוצג רק הטקסט.
 - **גופן וצבע:** ברירת המחדל מדמה את השעון של Windows (`Segoe UI Variable`
   ב-Windows 11, `Segoe UI` ב-Windows 10) עם צבע המתעדכן אוטומטית לפי ערכת
@@ -149,8 +137,8 @@
   itimlabina.co.il) ומהקוד של אפליקציית "זמני יוסף" שמשחזרת את לוח אור
   החיים, והבדיקות (`ZmanimMethodsTests`) משוות אותן לזמנים שפורסמו בירושלים
   ובתל אביב. נוספו גם זמן טלית ותפילין וצאת השבת והחג (במוצאי שבת וחג).
-  סוף זמן אכילת ושריפת חמץ מופיעים מעצמם בערב פסח, ורבנו תם במוצאי שבת וחג
-  יחד עם צאת השבת - בלי הגדרה נפרדת. כל זמן מעוגל לדקה לחומרא, כמו בלוחות
+  סוף זמן אכילת ושריפת חמץ מופיעים מעצמם בערב פסח. צאת השבת וצאת השבת לפי
+  רבינו תם נבחרים בנפרד, ומופיעים במוצאי שבת וחג. כל זמן מעוגל לדקה לחומרא, כמו בלוחות
   (אפשר לכבות). ניתן לדרוס את שיטת החישוב, לשנות שם תצוגה ולהוסיף "שורת זמן
   כפולה" בלוח השני, לכל זמן בנפרד, בלחיצה על שם הזמן ברשימת "אילו זמנים
   להציג". המיקום הגיאוגרפי
@@ -168,12 +156,12 @@
 
 - **אין דרך נתמכת לפנות "מקום אמיתי" בתוך שורת המשימות עצמה.** שורת המשימות
   נשלטת לגמרי ע"י `explorer.exe`, ואפליקציה רגילה (כמו זו) אינה יכולה לגרום
-  לה להזיז את סמלי המגש הקיימים ולפנות שטח - זו הסיבה שברירת המחדל היא
-  "מעל שורת המשימות", שאינה חופפת לעולם.
-- **הסתרת התאריך/שעה המקורית של Windows** פועלת ע"י הסתרה ישירה של חלון
-  השעון (ראו CHANGELOG 0.5.1) - עובדת הן ב-Windows 10 והן ב-Windows 11, אך
-  אם שורת המשימות עצמה מתאתחלת מחדש (קריסה/עדכון של Explorer) ייתכן הבהוב
-  קצר של התצוגה המקורית עד לאכיפה החוזרת (תוך כשנייה וחצי).
+  לה להזיז את סמלי המגש הקיימים ולפנות שטח. לכן גם כשהוידג'ט מחליף את השעון
+  של Windows הוא מוצג בקצה המגש ליד "^", ולא בפינה שבה היה השעון.
+- **החלפת השעון של Windows:** השעון מוסתר בכל המסכים, והוידג'ט מוצג רק בראשי.
+  בשורת משימות אנכית השעון לא מוסתר. אם תאריכון נסגר בכוח (מנהל המשימות, הפסקת
+  חשמל), השעון נשאר מוסתר עד ההפעלה הבאה של תאריכון, או עד שמדליקים אותו בהגדרות
+  Windows: זמן ושפה > תאריך ושעה. שם הערך ב-Registry אינו API מתועד של מיקרוסופט.
 - תמיכה בשורת המשימות **הראשית** בלבד (לא בצגים משניים עם שורת משימות נפרדת).
 - לא נבדקה התנהגות מלאה במצב "הסתרה אוטומטית" של שורת המשימות (Auto-hide).
 - הלוח העברי של .NET תומך בשנים לועזיות 1583–2239 בלבד.

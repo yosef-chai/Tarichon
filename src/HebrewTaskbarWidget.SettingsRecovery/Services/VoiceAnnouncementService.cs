@@ -3,28 +3,12 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Windows.Media;
+using MediaPlayer = HebrewTaskbarWidget.Services.AudioFilePlayer;
 
 namespace HebrewTaskbarWidget.Services
 {
-    /// <summary>
-    /// "התראה קולית חכמה" (חלק 4 בהתראות): במקום צליל קבוע/קובץ יחיד, משמיעה
-    /// הכרזה מדוברת מלאה שמורכבת מכמה קבצי שמע קצרים המושמעים ברצף, זה אחרי
-    /// זה - למשל: "שקיעת החמה" ← "יהיה בעוד" ← "עשרים" ← "ו" ← "חמש" ← "דקות"
-    /// ← "בשעה" ← "חמש" ← "ו" ← "שלושים" ← "ו" ← "שש" ← "דקות".
-    ///
-    /// תומכת בכמה "ערכות קול" שונות במקביל: כל קבצי השמע של ערכה נתונה
-    /// יושבים בתת-תיקייה משלהם בתוך <see cref="FolderName"/> (למשל
-    /// "VoiceAnnouncements\קול-א"), והמשתמש בוחר בפאנל ההגדרות לאיזו ערכה
-    /// להשתמש - הרשימה נסרקת מחדש בכל פתיחה, כך שתיקיית ערכה חדשה מזוהה מיד.
-    ///
-    /// תיקיית ה-Root (<see cref="FolderPath"/>) וקובץ ההדרכה בתוכה משולבים
-    /// כחלק מהפרוייקט עצמו ומועתקים אוטומטית לתיקיית הפלט בכל קימפול (ראו
-    /// ה-Content item המתאים בקובץ ה-csproj) - אין צורך ביצירה/כתיבה בזמן ריצה.
-    ///
-    /// קובץ שחסר - פשוט מדולג בשקט, כדי שהכרזה חלקית עדיין תישמע גם אם עדיין
-    /// לא סופקו כל הקבצים.
-    /// </summary>
+    /// <summary>הכרזה מדוברת מקבצי שמע קצרים ברצף, מערכת קול בתת-תיקייה של <see cref="FolderName"/>.
+    /// קובץ חסר מדולג בשקט, כדי שהכרזה חלקית עדיין תישמע.</summary>
     public static class VoiceAnnouncementService
     {
         /// <summary>שם התיקייה (לצד קובץ ההרצה) שבה יושבות תתי-התיקיות של ערכות הקול.</summary>
@@ -34,12 +18,7 @@ namespace HebrewTaskbarWidget.Services
 
         public static string FolderPath => Path.Combine(AppContext.BaseDirectory, FolderName);
 
-        /// <summary>
-        /// מחזירה את שמות כל תתי-התיקיות הקיימות כרגע בתוך VoiceAnnouncements
-        /// (כל אחת מייצגת ערכת קול נפרדת) - נסרקת מהדיסק בכל קריאה, כדי
-        /// שתיקייה שנוספה זה עתה תזוהה מיד. רשימה ריקה אם התיקייה לא קיימת
-        /// כלל או שאין בה תתי-תיקיות.
-        /// </summary>
+        /// <summary>תתי-התיקיות של VoiceAnnouncements; נסרק בכל קריאה כדי שערכה חדשה תזוהה מיד.</summary>
         public static IReadOnlyList<string> GetAvailableKitFolders()
         {
             try
@@ -62,12 +41,8 @@ namespace HebrewTaskbarWidget.Services
             }
         }
 
-        /// <summary>
-        /// משמיעה הכרזה קולית מלאה עבור זמן והתראה נתונים - שם הזמן, "יהיה
-        /// בעוד", משך הזמן במילים, ואם zmanTime ידוע - גם השעה המדוייקת
-        /// במילים. אם minutesBefore אינו חיובי (למשל 0 = "עכשיו"), או שלא
-        /// נבחרה ערכת קול, אין הכרזה קולית מתאימה ולא מושמע כלום.
-        /// </summary>
+        /// <summary>שם הזמן, "יהיה בעוד", משך הזמן, והשעה אם ידועה.
+        /// כלום כש-minutesBefore לא חיובי.</summary>
         public static void Play(string zmanName, int minutesBefore, string? kitFolderName, DateTime? zmanTime)
         {
             if (minutesBefore <= 0)
@@ -75,9 +50,7 @@ namespace HebrewTaskbarWidget.Services
                 return;
             }
 
-            // אם לא נבחרה ערכת קול במפורש (למשל לפני שהמשתמש פתח ושמר את
-            // ההגדרות פעם ראשונה) - נופלים בחזרה לערכה הראשונה הזמינה,
-            // במקום פשוט לא להשמיע כלום.
+            // בלי ערכה שנבחרה (לפני השמירה הראשונה) לוקחים את הראשונה.
             if (string.IsNullOrWhiteSpace(kitFolderName))
             {
                 kitFolderName = GetAvailableKitFolders().FirstOrDefault();
@@ -93,9 +66,7 @@ namespace HebrewTaskbarWidget.Services
             List<string> fileKeys = BuildFileKeySequence(zmanName, minutesBefore, zmanTime);
             var resolvedPaths = new List<string>();
 
-            // קובץ "התחלה" (אופציונלי) - אם קיים בערכת הקול, מושמע ראשון,
-            // לפני שם הזמן עצמו. אין הגדרה ייעודית לזה - רק הימצאות הקובץ
-            // בתיקיית הערכה קובעת אם הוא יושמע.
+            // "התחלה" מושמע ראשון אם הקובץ קיים בערכה; אין לזה הגדרה.
             string? startSoundPath = ResolveFilePath(kitPath, "התחלה");
             if (startSoundPath is not null)
             {
@@ -123,7 +94,7 @@ namespace HebrewTaskbarWidget.Services
                 return;
             }
 
-            PlaySequential(resolvedPaths, 0);
+            PlaySequential(resolvedPaths, 0, null, Volatile.Read(ref _generation));
         }
 
         /// <summary>בונה את רצף "מפתחות" הקבצים (בלי סיומת) הנדרש להכרזה השלמה - "כמה זמן נותר" ואחריו, אם ידוע, גם "באיזו שעה בדיוק".</summary>
@@ -211,13 +182,8 @@ namespace HebrewTaskbarWidget.Services
             yield return "שעות";
         }
 
-        /// <summary>
-        /// בונה את "ביטוי הדקות": 1 דקה תמיד "דקה" (בלי "דקות"!) - ואם היא
-        /// עומדת לבד (לא אחרי "שעה.../ו") מתלווה אליה גם "אחת" (יחד: "דקה
-        /// אחת"). 2 דקות תמיד "שתי" ואז "דקות" (ולא "שתיים", הצורה הסמוכה
-        /// הנכונה דקדוקית לפני שם עצם נקבה). 3 ומעלה: קובץ המספר הרגיל (ראו
-        /// BuildMinuteNumberWords) ואחריו "דקות".
-        /// </summary>
+        /// <summary>1: "דקה", ובלי קידומת "דקה אחת". 2: "שתי דקות" (לא "שתיים").
+        /// 3 ומעלה: המספר ואחריו "דקות".</summary>
         private static IEnumerable<string> BuildMinutePhrase(int minutes, bool hasPrefix)
         {
             if (minutes == 1)
@@ -287,17 +253,16 @@ namespace HebrewTaskbarWidget.Services
             return null;
         }
 
-        // מוחזקים כדי שאובייקטי ה-MediaPlayer הפעילים לא ייאספו ע"י ה-GC
-        // באמצע השמעה (אין להם שום רפרנס "חי" אחר מלבד המשתנה המקומי
-        // בתוך PlaySequential, שיכול להיאסף עוד לפני שההשמעה האסינכרונית
-        // בפועל הסתיימה - זו הייתה כנראה הסיבה לכך שההקראה הקולית נעצרה
-        // באמצע לפעמים, בלי דפוס ברור: תזמון ה-GC הוא לא-דטרמיניסטי).
+        // מוחזק כדי שה-GC לא יאסוף את ה-MediaPlayer באמצע השמעה.
         private static MediaPlayer? _activeSequencePlayer;
         private static MediaPlayer? _activeSequenceNextPlayer;
+        private static int _generation;
 
         /// <summary>עוצרת מיידית כל הכרזה קולית שמתנגנת כרגע (אם יש) - למשל כשלוחצים על כפתור הסגירה/נודניק בהודעה הצפה.</summary>
         public static void Stop()
         {
+            // אירועי הנגן מגיעים מחוט רקע: מעלים את הדור כדי שקובץ שהסתיים ממש עכשיו לא ימשיך את הרצף
+            Interlocked.Increment(ref _generation);
             try
             {
                 _activeSequencePlayer?.Stop();
@@ -323,8 +288,14 @@ namespace HebrewTaskbarWidget.Services
         }
 
         /// <summary>מנגן את רשימת הקבצים בזה-אחר-זה (לא בו-זמנית!). כדי לצמצם למינימום את הרווח הנשמע בין קובץ לקובץ (מורגש בעיקר בקבצים קצרים כמו 'ו') - בלי לחתוך אף חלקיק מהשמע עצמו - "מכינים" (Open בלבד, בלי Play) את הקובץ הבא כבר ברגע שהקובץ הנוכחי מתחיל להתנגן, כך שיש לו את כל משך הזמן הזה להיטען/להתמלא-בבאפר; כשהקובץ הנוכחי מסתיים בפועל, הקובץ הבא כבר "חם" ומתחיל להישמע כמעט מיידית, בלי עיכוב טעינה נוסף.</summary>
-        private static void PlaySequential(List<string> paths, int index, MediaPlayer? preOpenedPlayer = null)
+        private static void PlaySequential(List<string> paths, int index, MediaPlayer? preOpenedPlayer, int generation)
         {
+            if (generation != Volatile.Read(ref _generation))
+            {
+                preOpenedPlayer?.Close();
+                return;
+            }
+
             if (index >= paths.Count)
             {
                 _activeSequencePlayer = null;
@@ -343,7 +314,7 @@ namespace HebrewTaskbarWidget.Services
                 }
                 catch
                 {
-                    PlaySequential(paths, index + 1);
+                    PlaySequential(paths, index + 1, null, generation);
                     return;
                 }
             }
@@ -367,13 +338,13 @@ namespace HebrewTaskbarWidget.Services
             player.MediaEnded += (_, _) =>
             {
                 player.Close();
-                PlaySequential(paths, index + 1, nextPlayer);
+                PlaySequential(paths, index + 1, nextPlayer, generation);
             };
 
             player.MediaFailed += (_, _) =>
             {
                 player.Close();
-                PlaySequential(paths, index + 1, nextPlayer);
+                PlaySequential(paths, index + 1, nextPlayer, generation);
             };
 
             player.Play();

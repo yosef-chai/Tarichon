@@ -15,11 +15,7 @@ namespace HebrewTaskbarWidget.Services
         public required string BottomLine { get; init; }
     }
 
-    /// <summary>
-    /// ממיר תאריך לועזי לתצוגה עברית מלאה: יום בשבוע, פרשת השבוע, ותאריך עברי
-    /// מפורש בגימטריה, תוך שימוש ב-System.Globalization.HebrewCalendar המובנה
-    /// של .NET לחישוב הלוח העברי עצמו (חישוב זה מדוייק ואינו תלוי בטבלת הפרשות).
-    /// </summary>
+    /// <summary>תצוגה עברית: יום בשבוע, פרשה ותאריך בגימטריה, לפי HebrewCalendar של .NET.</summary>
     public static class HebrewDateFormatter
     {
         /// <summary>מופע לוח עברי משותף - נחשף (internal use) כדי שרכיבים אחרים (למשל בורר התאריך העברי) יוכלו לבצע חישובי לוח עברי זהים בלי ליצור מופע נפרד.</summary>

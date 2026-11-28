@@ -1,14 +1,12 @@
-using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Documents;
-using System.Windows.Input;
-using System.Windows.Media;
+using Microsoft.UI.Text;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml.Markup;
+using Microsoft.UI.Xaml.Media;
+using Windows.UI.Text;
 
 namespace HebrewTaskbarWidget.Services
 {
@@ -32,25 +30,13 @@ namespace HebrewTaskbarWidget.Services
 
     internal sealed record MdTable(List<string> Header, List<TextAlignment?> Alignments, List<List<string>> Rows) : MdBlock;
 
-    /// <summary>
-    /// מציג Markdown בסגנון GitHub (כמו הערות השחרור ב-GitHub Releases) כרכיבי
-    /// WPF: כותרות, פסקאות, רשימות (כולל מקוננות, ממוספרות ורשימות משימות),
-    /// ציטוטים, בלוקי קוד, טבלאות, קו מפריד, ובתוך הטקסט - מודגש, נטוי, קו
-    /// חוצה, קוד וקישורים.
-    ///
-    /// הכיוון נקבע לכל בלוק בנפרד לפי השפה שלו - כמו dir="auto" ב-GitHub, אבל
-    /// לפי רוב האותיות ולא רק לפי הראשונה: פסקה בעברית שמתחילה במילה באנגלית
-    /// (למשל שם של תוכנה) עדיין מימין לשמאל. בלוק קוד וקוד בתוך שורה תמיד
-    /// משמאל לימין, כדי ששמות קבצים ומספרי גרסה לא יתהפכו בתוך טקסט עברי.
-    ///
-    /// כל בלוק הוא TextBlock נפרד עם FlowDirection משלו (ולא FlowDocument אחד),
-    /// כך שהיישור והתבליטים נכונים בכל כיוון.
-    /// </summary>
+    /// <summary>Markdown של GitHub (הערות שחרור) כרכיבי WinUI. כל בלוק בכיוון של השפה שלו לפי רוב האותיות;
+    /// קוד תמיד משמאל לימין, כדי ששמות קבצים וגרסאות לא יתהפכו.</summary>
     public static class MarkdownRenderer
     {
-        private const double BaseFontSize = 12.5;
-        private const double BaseLineHeight = 19;
-        private static readonly FontFamily MonoFont = new("Cascadia Mono, Consolas, Courier New");
+        // סולם הטיפוגרפיה של Fluent: Body 14/20
+        private const double BaseFontSize = 14;
+        private const double BaseLineHeight = 20;
 
         // --- ניתוח (Parsing) ---
 
@@ -369,10 +355,7 @@ namespace HebrewTaskbarWidget.Services
 
         // --- כיוון לפי שפה ---
 
-        /// <summary>
-        /// כיוון הטקסט לפי רוב האותיות: עברית/ערבית מול שאר האותיות. null אם אין
-        /// בו אותיות בכלל (מספרים וסימנים בלבד) - אז הוא יורש את הכיוון שמסביב.
-        /// </summary>
+        /// <summary>כיוון לפי רוב האותיות (עברית/ערבית מול השאר); null בלי אותיות - יורש מסביב.</summary>
         internal static FlowDirection? DetectDirection(string text)
         {
             int rtl = 0;
@@ -421,32 +404,80 @@ namespace HebrewTaskbarWidget.Services
 
         // --- הצגה ---
 
-        /// <summary>
-        /// בונה את רכיבי התצוגה. הצבעים מגיעים ממשאבי הערכה (PrimaryForegroundBrush
-        /// וכו'), כך שהם מתחלפים יחד עם מצב בהיר/כהה של החלון.
-        /// </summary>
+        /// <summary>צבע הטקסט נורש מהמארח; רקעים וקווים מסגנונות עם ThemeResource,
+        /// כך שהם מתחלפים עם בהיר/כהה.</summary>
         public static FrameworkElement Render(string markdown, FlowDirection defaultDirection = FlowDirection.RightToLeft)
         {
             var root = new StackPanel { FlowDirection = defaultDirection };
-            root.SetResourceReference(TextElement.ForegroundProperty, "PrimaryForegroundBrush");
             AddBlocks(root, Parse(markdown), listDepth: 0);
             return root;
         }
 
+        // סגנונות הצבע של התצוגה. נטענים פעם אחת לכל חוט UI; ה-ThemeResource שבהם
+        // מפנה לפלטה של Themes/SettingsTheme.xaml (ממוזגת במשאבי האפליקציה).
+        [ThreadStatic]
+        private static ResourceDictionary? _styles;
+
+        private const string StylesXaml = """
+            <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                <Style x:Key="Line" TargetType="Border">
+                    <Setter Property="BorderBrush" Value="{ThemeResource CardBorderBrush}" />
+                </Style>
+                <Style x:Key="HeaderCell" TargetType="Border">
+                    <Setter Property="BorderBrush" Value="{ThemeResource CardBorderBrush}" />
+                    <Setter Property="Background" Value="{ThemeResource SubtleFillBrush}" />
+                </Style>
+                <Style x:Key="Rule" TargetType="Border">
+                    <Setter Property="Background" Value="{ThemeResource CardBorderBrush}" />
+                </Style>
+                <Style x:Key="Code" TargetType="Border">
+                    <Setter Property="Background" Value="{ThemeResource SubtleFillBrush}" />
+                </Style>
+                <Style x:Key="Quote" TargetType="Border">
+                    <Setter Property="BorderBrush" Value="{ThemeResource ControlBorderBrush}" />
+                </Style>
+                <Style x:Key="QuoteText" TargetType="ContentPresenter">
+                    <Setter Property="Foreground" Value="{ThemeResource SecondaryForegroundBrush}" />
+                </Style>
+            </ResourceDictionary>
+            """;
+
+        private static Style? GetStyle(string key)
+        {
+            if (_styles is null)
+            {
+                try
+                {
+                    _styles = (ResourceDictionary)XamlReader.Load(StylesXaml);
+                }
+                catch (Exception ex)
+                {
+                    // בלי הסגנונות התוכן עדיין קריא, רק בלי רקעים וקווים
+                    ErrorLog.Write("MarkdownRenderer", ex);
+                    _styles = new ResourceDictionary();
+                }
+            }
+
+            return _styles.TryGetValue(key, out object? style) ? style as Style : null;
+        }
+
+        private static FontFamily MonoFont() => new("Cascadia Mono, Consolas, Courier New");
+
         /// <summary>listDepth: בתוך כמה רשימות הבלוקים נמצאים (0 = לא ברשימה).</summary>
-        private static void AddBlocks(StackPanel target, List<MdBlock> blocks, int listDepth)
+        private static void AddBlocks(Panel target, List<MdBlock> blocks, int listDepth)
         {
             bool insideList = listDepth > 0;
             for (int k = 0; k < blocks.Count; k++)
             {
                 FrameworkElement element = RenderBlock(blocks[k], listDepth);
                 bool isLast = k == blocks.Count - 1;
-                double top = blocks[k] is MdHeading && k > 0 ? (insideList ? 4 : 14) : 0;
+                double top = blocks[k] is MdHeading && k > 0 ? (insideList ? 4 : 18) : 0;
                 double bottom = isLast ? 0 : blocks[k] switch
                 {
-                    MdHeading => 6,
+                    MdHeading => 8,
                     _ when insideList => 4,
-                    _ => 10,
+                    _ => 12,
                 };
                 element.Margin = new Thickness(0, top, 0, bottom);
                 target.Children.Add(element);
@@ -482,7 +513,11 @@ namespace HebrewTaskbarWidget.Services
                 FontSize = BaseFontSize,
                 LineHeight = BaseLineHeight,
             };
-            textBlock.Inlines.AddRange(ParseInlines(markdown));
+            foreach (Inline inline in ParseInlines(markdown))
+            {
+                textBlock.Inlines.Add(inline);
+            }
+
             return textBlock;
         }
 
@@ -492,12 +527,12 @@ namespace HebrewTaskbarWidget.Services
             text.FontWeight = heading.Level <= 3 ? FontWeights.SemiBold : FontWeights.Bold;
             text.FontSize = heading.Level switch
             {
-                1 => 19,
-                2 => 16.5,
-                3 => 14.5,
+                1 => 20, // Subtitle
+                2 => 17,
+                3 => 15,
                 _ => BaseFontSize,
             };
-            text.LineHeight = double.NaN;
+            text.LineHeight = 0; // לפי הגופן
 
             if (heading.Level > 2)
             {
@@ -505,9 +540,7 @@ namespace HebrewTaskbarWidget.Services
             }
 
             // כמו ב-GitHub: קו דק מתחת לכותרות הראשיות.
-            var border = new Border { BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(0, 0, 0, 4), Child = text };
-            border.SetResourceReference(Border.BorderBrushProperty, "CardBorderBrush");
-            return border;
+            return new Border { Style = GetStyle("Line"), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(0, 0, 0, 4), Child = text };
         }
 
         private static FrameworkElement RenderCode(MdCode code)
@@ -515,20 +548,20 @@ namespace HebrewTaskbarWidget.Services
             var text = new TextBlock
             {
                 Text = code.Code,
-                FontFamily = MonoFont,
-                FontSize = 12,
+                FontFamily = MonoFont(),
+                FontSize = 13,
                 TextWrapping = TextWrapping.Wrap,
+                IsTextSelectionEnabled = true,
                 FlowDirection = FlowDirection.LeftToRight,
             };
-            var border = new Border
+            return new Border
             {
+                Style = GetStyle("Code"),
                 CornerRadius = new CornerRadius(6),
-                Padding = new Thickness(10, 8, 10, 8),
+                Padding = new Thickness(12, 10, 12, 10),
                 Child = text,
                 FlowDirection = FlowDirection.LeftToRight,
             };
-            border.SetResourceReference(Border.BackgroundProperty, "SubtleFillBrush");
-            return border;
         }
 
         private static FrameworkElement RenderQuote(MdQuote quote)
@@ -536,19 +569,14 @@ namespace HebrewTaskbarWidget.Services
             var panel = new StackPanel();
             AddBlocks(panel, quote.Children, listDepth: 0);
 
+            // הטקסט בציטוט בצבע משני (ContentPresenter מוריש אותו לטקסט שבתוכו).
             // הפס בצד שבו מתחיל הטקסט (ימין בעברית) - Thickness מתהפך עם FlowDirection.
-            var border = new Border { BorderThickness = new Thickness(3, 0, 0, 0), Padding = new Thickness(12, 2, 0, 2), Child = panel };
-            border.SetResourceReference(Border.BorderBrushProperty, "ControlBorderBrush");
-            border.SetResourceReference(TextElement.ForegroundProperty, "SecondaryForegroundBrush");
-            return border;
+            var content = new ContentPresenter { Style = GetStyle("QuoteText"), Content = panel };
+            return new Border { Style = GetStyle("Quote"), BorderThickness = new Thickness(3, 0, 0, 0), Padding = new Thickness(12, 2, 0, 2), Child = content };
         }
 
-        private static FrameworkElement RenderRule()
-        {
-            var rule = new Border { Height = 1, Margin = new Thickness(0, 4, 0, 4) };
-            rule.SetResourceReference(Border.BackgroundProperty, "CardBorderBrush");
-            return rule;
-        }
+        private static FrameworkElement RenderRule() =>
+            new Border { Style = GetStyle("Rule"), Height = 1, Margin = new Thickness(0, 4, 0, 4) };
 
         private static FrameworkElement RenderList(MdList list, int depth)
         {
@@ -629,15 +657,11 @@ namespace HebrewTaskbarWidget.Services
 
                     var cell = new Border
                     {
+                        Style = GetStyle(r == 0 ? "HeaderCell" : "Line"),
                         BorderThickness = new Thickness(0, 0, c == columns - 1 ? 0 : 1, r == allRows.Count - 1 ? 0 : 1),
                         Padding = new Thickness(8, 4, 8, 4),
                         Child = text,
                     };
-                    cell.SetResourceReference(Border.BorderBrushProperty, "CardBorderBrush");
-                    if (r == 0)
-                    {
-                        cell.SetResourceReference(Border.BackgroundProperty, "SubtleFillBrush");
-                    }
 
                     Grid.SetRow(cell, r);
                     Grid.SetColumn(cell, c);
@@ -645,14 +669,15 @@ namespace HebrewTaskbarWidget.Services
                 }
             }
 
-            var border = new Border { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4), Child = grid };
-            border.SetResourceReference(Border.BorderBrushProperty, "CardBorderBrush");
-            return border;
+            return new Border { Style = GetStyle("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4), Child = grid };
         }
 
         // --- טקסט בתוך שורה ---
 
-        internal static List<Inline> ParseInlines(string text)
+        internal static List<Inline> ParseInlines(string text) => ParseInlines(text, allowLinks: true);
+
+        /// <summary>allowLinks=false בתוך תווית של קישור: קישור לא יכול להכיל קישור.</summary>
+        private static List<Inline> ParseInlines(string text, bool allowLinks)
         {
             var result = new List<Inline>();
             var plain = new StringBuilder();
@@ -661,7 +686,7 @@ namespace HebrewTaskbarWidget.Services
             {
                 if (plain.Length > 0)
                 {
-                    result.Add(new Run(plain.ToString()));
+                    result.Add(new Run { Text = plain.ToString() });
                     plain.Clear();
                 }
             }
@@ -729,7 +754,8 @@ namespace HebrewTaskbarWidget.Services
                 if (c == '!' && i + 1 < text.Length && text[i + 1] == '[' && TryParseLink(text, i + 1, out string alt, out string imageUrl, out int imageEnd))
                 {
                     Flush();
-                    result.Add(MakeLink(new List<Inline> { new Run(string.IsNullOrWhiteSpace(alt) ? imageUrl : alt) }, imageUrl));
+                    string imageLabel = string.IsNullOrWhiteSpace(alt) ? imageUrl : alt;
+                    result.Add(allowLinks ? MakeLink(new List<Inline> { new Run { Text = imageLabel } }, imageUrl) : new Run { Text = imageLabel });
                     i = imageEnd;
                     continue;
                 }
@@ -737,7 +763,8 @@ namespace HebrewTaskbarWidget.Services
                 if (c == '[' && TryParseLink(text, i, out string label, out string url, out int linkEnd))
                 {
                     Flush();
-                    result.Add(MakeLink(ParseInlines(label), url));
+                    List<Inline> labelInlines = ParseInlines(label, allowLinks: false);
+                    result.Add(allowLinks ? MakeLink(labelInlines, url) : SpanOf(labelInlines));
                     i = linkEnd;
                     continue;
                 }
@@ -750,7 +777,7 @@ namespace HebrewTaskbarWidget.Services
                     {
                         Flush();
                         string target = autolink.Groups[1].Value;
-                        result.Add(MakeLink(new List<Inline> { new Run(target) }, target));
+                        result.Add(allowLinks ? MakeLink(new List<Inline> { UrlRun(target) }, target) : UrlRun(target));
                         i += autolink.Length;
                         continue;
                     }
@@ -770,14 +797,14 @@ namespace HebrewTaskbarWidget.Services
                     }
                 }
 
-                if ((c == 'h' || c == 'w') && (i == 0 || !char.IsLetterOrDigit(text[i - 1])))
+                if (allowLinks && (c == 'h' || c == 'w') && (i == 0 || !char.IsLetterOrDigit(text[i - 1])))
                 {
                     Match bare = BareUrlRegex.Match(text[i..]);
                     if (bare.Success)
                     {
                         string target = bare.Value.TrimEnd('.', ',', ':', ';', '!', '?', '\'', '"', ')');
                         Flush();
-                        result.Add(MakeLink(new List<Inline> { new Run(target) }, target.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? "https://" + target : target));
+                        result.Add(MakeLink(new List<Inline> { UrlRun(target) }, target.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? "https://" + target : target));
                         i += target.Length;
                         continue;
                     }
@@ -796,17 +823,29 @@ namespace HebrewTaskbarWidget.Services
                         if (close > i + use)
                         {
                             Flush();
-                            Span span = use switch
+                            Span outer;
+                            Span inner;
+                            if (c == '~')
                             {
-                                _ when c == '~' => new Span { TextDecorations = TextDecorations.Strikethrough },
-                                3 => new Bold(new Italic()),
-                                2 => new Bold(),
-                                _ => new Italic(),
-                            };
+                                outer = inner = new Span { TextDecorations = TextDecorations.Strikethrough };
+                            }
+                            else if (use == 3)
+                            {
+                                inner = new Italic();
+                                outer = new Bold();
+                                outer.Inlines.Add(inner);
+                            }
+                            else
+                            {
+                                outer = inner = use == 2 ? new Bold() : new Italic();
+                            }
 
-                            Span innermost = span is Bold { Inlines.FirstInline: Italic italic } ? italic : span;
-                            innermost.Inlines.AddRange(ParseInlines(text[(i + use)..close]));
-                            result.Add(span);
+                            foreach (Inline child in ParseInlines(text[(i + use)..close], allowLinks))
+                            {
+                                inner.Inlines.Add(child);
+                            }
+
+                            result.Add(outer);
                             i = close + use;
                             continue;
                         }
@@ -823,6 +862,17 @@ namespace HebrewTaskbarWidget.Services
 
             Flush();
             return result;
+        }
+
+        private static Span SpanOf(List<Inline> content)
+        {
+            var span = new Span();
+            foreach (Inline inline in content)
+            {
+                span.Inlines.Add(inline);
+            }
+
+            return span;
         }
 
         private static int CountRun(string text, int start, char c)
@@ -860,10 +910,7 @@ namespace HebrewTaskbarWidget.Services
             return -1;
         }
 
-        /// <summary>
-        /// הסוגר של הדגשה: רצף של אותו תו באורך זהה בדיוק, שלפניו אין רווח (ולא
-        /// בתוך קוד). רצפים באורך אחר שייכים להדגשות מקוננות ומדלגים עליהם.
-        /// </summary>
+        /// <summary>סוגר הדגשה: רצף באותו אורך בדיוק, לא אחרי רווח ולא בתוך קוד.</summary>
         private static int FindClosingDelimiter(string text, int from, char c, int length)
         {
             int j = from;
@@ -978,16 +1025,15 @@ namespace HebrewTaskbarWidget.Services
 
         private static Inline CodeSpan(string code)
         {
-            // רווח צר מכל צד כ"ריפוד", וכיוון משמאל לימין כדי ששם קובץ או גרסה לא יתהפכו.
-            var span = new Span(new Run(" " + code + " "))
-            {
-                FontFamily = MonoFont,
-                FontSize = BaseFontSize - 0.5,
-                FlowDirection = FlowDirection.LeftToRight,
-            };
-            span.SetResourceReference(TextElement.BackgroundProperty, "SubtleFillBrush");
+            // גופן קבוע-רוחב, ומשמאל לימין כדי ששם קובץ או גרסה לא יתהפכו בתוך טקסט עברי.
+            // ponytail: בלי רקע (ל-Span ב-WinUI אין Background); TextHighlighter אם יחסר.
+            var span = new Span { FontFamily = MonoFont(), FontSize = BaseFontSize - 0.5 };
+            span.Inlines.Add(new Run { Text = code, FlowDirection = FlowDirection.LeftToRight });
             return span;
         }
+
+        // כתובת בתוך טקסט עברי: משמאל לימין, כדי ש-"/" או "." בסופה לא יקפצו להתחלה
+        private static Run UrlRun(string url) => new() { Text = url, FlowDirection = FlowDirection.LeftToRight };
 
         private static Inline MakeLink(List<Inline> content, string url)
         {
@@ -995,29 +1041,17 @@ namespace HebrewTaskbarWidget.Services
                 (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeMailto))
             {
                 // קישור יחסי או לא תקין - מוצג כטקסט בלבד.
-                var span = new Span();
-                span.Inlines.AddRange(content);
-                return span;
+                return SpanOf(content);
             }
 
-            var link = new Hyperlink { NavigateUri = uri, TextDecorations = null, Cursor = Cursors.Hand, ToolTip = uri.ToString() };
-            link.Inlines.AddRange(content);
-            link.SetResourceReference(TextElement.ForegroundProperty, "AccentForegroundBrush");
-            link.MouseEnter += (_, _) => link.TextDecorations = TextDecorations.Underline;
-            link.MouseLeave += (_, _) => link.TextDecorations = null;
-            link.RequestNavigate += (_, e) =>
+            // NavigateUri: WinUI פותח את הקישור בדפדפן ברירת המחדל בעצמו. הצבע מצבע ההדגשה של ערכת הנושא.
+            var link = new Hyperlink { NavigateUri = uri };
+            foreach (Inline inline in content)
             {
-                try
-                {
-                    Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true });
-                }
-                catch
-                {
-                    // אין דפדפן ברירת מחדל וכו' - לא קריטי.
-                }
+                link.Inlines.Add(inline);
+            }
 
-                e.Handled = true;
-            };
+            ToolTipService.SetToolTip(link, uri.ToString());
             return link;
         }
     }

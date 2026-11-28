@@ -12,6 +12,7 @@ namespace HebrewTaskbarWidget.Tests;
 internal static class TestIsolation
 {
     public const string TestRunKeyPath = @"Software\TarichonTests\Run";
+    public const string TestClockKeyPath = @"Software\TarichonTests\Clock";
 
     public static string SettingsDirectory { get; } =
         Path.Combine(Path.GetTempPath(), "TarichonTests", Environment.ProcessId.ToString());
@@ -29,6 +30,7 @@ internal static class TestIsolation
         Directory.CreateDirectory(SettingsDirectory);
         SettingsService.IsolateForTests(SettingsDirectory);
         StartupService.RunKeyPathOverride = TestRunKeyPath;
+        WindowsClockVisibilityService.KeyPathOverride = TestClockKeyPath;
 
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {

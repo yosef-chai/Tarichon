@@ -1,148 +1,180 @@
 <Window x:Class="HebrewTaskbarWidget.ZmanimPopup"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:controls="clr-namespace:HebrewTaskbarWidget.Controls"
-        Title="זמני היום ההלכתיים"
-        FlowDirection="RightToLeft"
-        WindowStyle="None"
-        AllowsTransparency="True"
-        Background="Transparent"
-        ShowInTaskbar="False"
-        ResizeMode="NoResize"
-        Topmost="True"
-        SizeToContent="Manual"
-        Width="346" Height="720"
-        WindowStartupLocation="Manual"
-        UseLayoutRounding="True"
-        SnapsToDevicePixels="True"
-        FontFamily="{DynamicResource UiFont}"
-        FontSize="12.5"
-        TextOptions.TextFormattingMode="Display"
-        Deactivated="ZmanimPopup_Deactivated"
-        PreviewKeyDown="Window_PreviewKeyDown">
+        xmlns:local="using:HebrewTaskbarWidget"
+        xmlns:controls="using:HebrewTaskbarWidget.Controls"
+        Title="זמני היום ההלכתיים">
 
-    <!-- אותה ערכת עיצוב כמו חלון ההגדרות; ApplyTheme ב-code-behind מחליף בין בהיר לכהה. -->
-    <Window.Resources>
-        <ResourceDictionary>
-            <ResourceDictionary.MergedDictionaries>
-                <ResourceDictionary Source="/HebrewTaskbarWidget;component/Themes/SettingsTheme.xaml" />
-            </ResourceDictionary.MergedDictionaries>
+    <!-- צבעים וסגנונות: Themes/SettingsTheme.xaml (ממוזג ב-App.xaml). מבנה כמו לוח השנה של Windows 11. -->
+    <Grid x:Name="Root" x:FieldModifier="internal" FlowDirection="RightToLeft" Language="he-IL" UseLayoutRounding="True">
+        <Grid.Resources>
 
-            <!-- שורת זמן. הזמן הקרוב (רק כשמוצג היום עצמו) מודגש בצבע ההדגשה. -->
-            <DataTemplate x:Key="ZmanRowTemplate">
-                <Border x:Name="Row" CornerRadius="4" Padding="10,5" Background="Transparent">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="NameText" Grid.Column="0" Text="{Binding Name}" VerticalAlignment="Center"
-                                   TextTrimming="CharacterEllipsis" Foreground="{DynamicResource SecondaryForegroundBrush}" />
-                        <TextBlock x:Name="TimeText" Grid.Column="1" Text="{Binding DisplayTime}" VerticalAlignment="Center"
-                                   FontWeight="SemiBold" Margin="12,0,0,0" Foreground="{DynamicResource PrimaryForegroundBrush}" />
-                    </Grid>
-                </Border>
-                <DataTemplate.Triggers>
-                    <DataTrigger Binding="{Binding IsNext}" Value="True">
-                        <Setter TargetName="Row" Property="Background" Value="{DynamicResource InfoBarBrush}" />
-                        <Setter TargetName="NameText" Property="Foreground" Value="{DynamicResource AccentForegroundBrush}" />
-                        <Setter TargetName="NameText" Property="FontWeight" Value="SemiBold" />
-                        <Setter TargetName="TimeText" Property="Foreground" Value="{DynamicResource AccentForegroundBrush}" />
-                    </DataTrigger>
-                </DataTemplate.Triggers>
+            <!-- שורת זמן רגילה -->
+            <DataTemplate x:Key="ZmanRowTemplate" x:DataType="local:ZmanDisplayItem">
+                <Grid Padding="12,0" MinHeight="32">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="{x:Bind Name}" Style="{StaticResource BodyTextBlockStyle}" VerticalAlignment="Center"
+                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource PrimaryForegroundBrush}" />
+                    <TextBlock Grid.Column="1" Text="{x:Bind DisplayTime}" Style="{StaticResource BodyTextBlockStyle}" VerticalAlignment="Center"
+                               Typography.NumeralAlignment="Tabular" Margin="12,0,0,0" Foreground="{ThemeResource SecondaryForegroundBrush}" />
+                </Grid>
             </DataTemplate>
-        </ResourceDictionary>
-    </Window.Resources>
 
-    <!-- החלון בגודל קבוע (כל הגובה הפנוי מעל הוידג'ט) והמשטח צמוד לתחתיתו. כך שינוי תוכן
-         (יום אחר, פתיחת לוח השנה) רק מצייר מחדש, בלי להזיז או לשנות את גודל החלון - שזה מה
-         שגרם לריצוד. האזור השקוף שמעל המשטח לא תופס לחיצות (חלון שכבתי מעביר אותן הלאה).
-         השוליים סביב המשטח שומרים מקום לצל; PositionAboveWidget מקזז אותם. -->
-    <Border x:Name="Surface" Style="{StaticResource FlyoutSurfaceStyle}" Margin="12" VerticalAlignment="Bottom">
-        <!-- הרשימה היא הילד האחרון ולכן מקבלת את מה שנשאר: אם אין מספיק מקום היא נגללת. -->
-        <DockPanel Width="320" Margin="0,0,0,2" LastChildFill="True">
+            <!-- הזמן הקרוב (רק ביום הנוכחי): פס הדגשה, רקע עדין וטקסט בצבע ההדגשה -->
+            <DataTemplate x:Key="NextZmanRowTemplate" x:DataType="local:ZmanDisplayItem">
+                <Grid MinHeight="32" CornerRadius="4" Background="{ThemeResource InfoBarBrush}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Border Grid.Column="0" Width="3" Height="16" CornerRadius="1.5" Margin="0,0,9,0" VerticalAlignment="Center"
+                            Background="{ThemeResource AccentFillBrush}" />
+                    <TextBlock Grid.Column="1" Text="{x:Bind Name}" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center"
+                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource AccentForegroundBrush}" />
+                    <TextBlock Grid.Column="2" Text="{x:Bind DisplayTime}" Style="{StaticResource BodyTextBlockStyle}" VerticalAlignment="Center"
+                               Typography.NumeralAlignment="Tabular" Margin="12,0,12,0" Foreground="{ThemeResource AccentForegroundBrush}" />
+                </Grid>
+            </DataTemplate>
 
-            <!-- כותרת: ניווט בין ימים. ב-RTL "יום קודם" מימין והחץ פונה ימינה. -->
-            <Grid DockPanel.Dock="Top" Margin="10,12,10,8">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
+            <local:ZmanRowTemplateSelector x:Key="ZmanRowSelector"
+                                           Normal="{StaticResource ZmanRowTemplate}"
+                                           Next="{StaticResource NextZmanRowTemplate}" />
 
-                <Button Grid.Column="0" x:Name="PrevDayButton" Style="{StaticResource SubtleIconButtonStyle}" VerticalAlignment="Top"
-                        Content="&#xE76C;" FontSize="12" Click="PrevDayButton_Click"
-                        ToolTip="יום קודם" AutomationProperties.Name="יום קודם" />
+            <!-- שורות הרשימה: הדגשה במעבר עכבר של WinUI, בלי בחירה -->
+            <Style x:Key="ZmanRowContainerStyle" TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                <Setter Property="MinHeight" Value="32" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="Margin" Value="0" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="VerticalContentAlignment" Value="Stretch" />
+                <Setter Property="CornerRadius" Value="4" />
+            </Style>
 
-                <StackPanel Grid.Column="1" HorizontalAlignment="Center" Margin="4,0">
-                    <TextBlock x:Name="DayHeaderText" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
-                               FontSize="15" FontWeight="SemiBold" />
-                    <TextBlock x:Name="HebrewDateHeaderText" HorizontalAlignment="Center" TextAlignment="Center"
-                               FontSize="13.5" Margin="0,3,0,0" />
-                    <TextBlock x:Name="GregorianDateHeaderText" HorizontalAlignment="Center" TextAlignment="Center"
-                               FontSize="12" Margin="0,1,0,0" Foreground="{DynamicResource SecondaryForegroundBrush}" />
-                    <Border x:Name="HolidayChip" Background="{DynamicResource InfoBarBrush}" CornerRadius="10"
-                            Padding="10,3" Margin="0,7,0,0" HorizontalAlignment="Center" Visibility="Collapsed">
-                        <TextBlock x:Name="HolidayHeaderText" TextAlignment="Center" TextWrapping="Wrap" FontSize="11.5"
-                                   FontWeight="SemiBold" Foreground="{DynamicResource AccentForegroundBrush}" />
+            <!-- כפתור ההרחבה בכותרת: כפתור רגיל קטן ומרובע, כמו ב-Windows 11 -->
+            <Style x:Key="HeaderChevronButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+                <Setter Property="Width" Value="32" />
+                <Setter Property="Height" Value="32" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="CornerRadius" Value="4" />
+                <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
+                <Setter Property="FontSize" Value="12" />
+            </Style>
+
+            <Style x:Key="FooterIconButtonStyle" TargetType="Button" BasedOn="{StaticResource SubtleIconButtonStyle}">
+                <Setter Property="CornerRadius" Value="4" />
+                <Setter Property="FontSize" Value="14" />
+            </Style>
+
+            <Style x:Key="CompactSegmentStyle" TargetType="RadioButton" BasedOn="{StaticResource SegmentedItemStyle}">
+                <Setter Property="MinWidth" Value="0" />
+                <Setter Property="Padding" Value="9,2" />
+            </Style>
+        </Grid.Resources>
+
+        <!-- זז באנימציית הפתיחה והסגירה; הצל והמשטח יחד -->
+        <Grid x:Name="SlideHost" x:FieldModifier="internal">
+            <!-- צל של Composition מתחת למשטח (ThemeShadow עם Receivers קורס בחלון הזה) -->
+            <Canvas x:Name="ShadowHost" IsHitTestVisible="False" />
+
+            <!-- החלון בגובה קבוע והמשטח צמוד לתחתיתו, כך ששינוי תוכן לא מזיז את החלון (ריצוד).
+                 השוליים שומרים מקום לצל; מעל המשטח החלון לא תופס לחיצות (UpdateClickRegion). -->
+            <Border x:Name="Surface" x:FieldModifier="internal" Style="{StaticResource FlyoutSurfaceStyle}" Margin="12"
+                    VerticalAlignment="Bottom">
+                <Grid Width="338">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- כותרת: התאריך הנבחר, וכפתור שמרחיב/מכווץ את זמני היום -->
+                    <Border Grid.Row="0" Background="{ThemeResource FooterBackgroundBrush}" CornerRadius="7,7,0,0"
+                            BorderBrush="{ThemeResource FlyoutBorderBrush}" BorderThickness="0,0,0,1" Padding="16,8,12,8">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="HeaderDateText" x:FieldModifier="internal" Grid.Column="0" Style="{StaticResource BodyTextBlockStyle}"
+                                       TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{ThemeResource PrimaryForegroundBrush}" />
+                            <Button x:Name="ExpandButton" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource HeaderChevronButtonStyle}"
+                                    Click="ExpandButton_Click" />
+                        </Grid>
                     </Border>
-                </StackPanel>
 
-                <Button Grid.Column="2" x:Name="NextDayButton" Style="{StaticResource SubtleIconButtonStyle}" VerticalAlignment="Top"
-                        Content="&#xE76B;" FontSize="12" Click="NextDayButton_Click"
-                        ToolTip="יום הבא" AutomationProperties.Name="יום הבא" />
-            </Grid>
+                    <!-- זמני היום הנבחר; נגללים כשאין מספיק גובה -->
+                    <Grid x:Name="ZmanimHost" Grid.Row="1">
+                        <Grid x:Name="ZmanimSection" x:FieldModifier="internal"
+                              BorderBrush="{ThemeResource FlyoutBorderBrush}" BorderThickness="0,0,0,1" Padding="12,10,12,12">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
 
-            <!-- שורת פעולות: חזרה להיום (ימין), ובצד השני לוח שנה, ערכת נושא והגדרות -->
-            <Grid DockPanel.Dock="Top" Margin="10,0,10,8">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
+                            <!-- שורת מידע אחת (התאריך בלוח שאינו בכותרת, והפרשה או היום) ותווית מועד -->
+                            <StackPanel Grid.Row="0" Margin="4,0,4,6">
+                                <TextBlock x:Name="DayInfoText" x:FieldModifier="internal" Style="{StaticResource CaptionTextBlockStyle}"
+                                           TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource SecondaryForegroundBrush}" />
+                                <Border x:Name="HolidayChip" x:FieldModifier="internal" Background="{ThemeResource InfoBarBrush}" CornerRadius="11"
+                                        Padding="10,3,10,4" Margin="0,6,0,0" HorizontalAlignment="Left" Visibility="Collapsed">
+                                    <TextBlock x:Name="HolidayHeaderText" x:FieldModifier="internal" Style="{StaticResource CaptionTextBlockStyle}"
+                                               FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{ThemeResource AccentForegroundBrush}" />
+                                </Border>
+                            </StackPanel>
 
-                <Button Grid.Column="0" x:Name="TodayButton" Style="{StaticResource SubtleTextButtonStyle}"
-                        Click="TodayButton_Click" Visibility="Collapsed">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="&#xE8D1;" FontFamily="{StaticResource IconFont}" FontSize="12" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource AccentForegroundBrush}" Margin="0,0,6,0" />
-                        <TextBlock Text="חזרה להיום" VerticalAlignment="Center" Foreground="{DynamicResource AccentForegroundBrush}" />
-                    </StackPanel>
-                </Button>
+                            <ListView Grid.Row="1" x:Name="ZmanimList" x:FieldModifier="internal" SelectionMode="None" IsItemClickEnabled="False"
+                                      ItemTemplateSelector="{StaticResource ZmanRowSelector}"
+                                      ItemContainerStyle="{StaticResource ZmanRowContainerStyle}"
+                                      ScrollViewer.HorizontalScrollMode="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                      AutomationProperties.Name="זמני היום" />
+                        </Grid>
+                    </Grid>
 
-                <ToggleButton Grid.Column="2" x:Name="DatePickerButton" Style="{StaticResource SubtleIconButtonStyle}"
-                              Content="&#xE787;" Click="DatePickerButton_Click"
-                              ToolTip="לוח שנה" AutomationProperties.Name="לוח שנה" />
-                <Button Grid.Column="3" x:Name="ThemeToggleButton" Style="{StaticResource SubtleIconButtonStyle}"
-                        Click="ThemeToggleButton_Click" Margin="2,0,0,0" />
-                <Button Grid.Column="4" x:Name="SettingsButton" Style="{StaticResource SubtleIconButtonStyle}"
-                        Content="&#xE713;" Click="SettingsButton_Click" Margin="2,0,0,0"
-                        ToolTip="הגדרות" AutomationProperties.Name="הגדרות" />
-            </Grid>
+                    <!-- לוח השנה: תמיד מוצג; בחירת יום מעדכנת את הכותרת ואת הזמנים -->
+                    <controls:HebrewCalendarPicker Grid.Row="2" x:Name="HebrewDatePicker" x:FieldModifier="internal" Margin="10,6,10,10"
+                                                   DateSelected="HebrewDatePicker_DateSelected" />
 
-            <!-- לוח שנה עברי / לועזי - נפתח מכפתור לוח השנה -->
-            <Border x:Name="DatePickerHost" DockPanel.Dock="Top" Style="{StaticResource InsetCardStyle}" Padding="8,10,8,8"
-                    Margin="12,0,12,10" Visibility="Collapsed">
-                <controls:HebrewCalendarPicker x:Name="HebrewDatePicker"
-                                               DateSelected="HebrewDatePicker_DateSelected"
-                                               ModeChanged="HebrewDatePicker_ModeChanged" />
+                    <!-- תחתית: תצוגת הלוח, ובקצה חזרה להיום והגדרות -->
+                    <Border Grid.Row="3" Background="{ThemeResource FooterBackgroundBrush}" CornerRadius="0,0,7,7"
+                            BorderBrush="{ThemeResource FlyoutBorderBrush}" BorderThickness="0,1,0,0" Padding="12,8">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <Border Grid.Column="0" Style="{StaticResource SegmentedHostStyle}" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton x:Name="BothModeRadio" x:FieldModifier="internal" Content="עברי ולועזי"
+                                                 Style="{StaticResource CompactSegmentStyle}" Checked="CalendarModeRadio_Checked"
+                                                 AutomationProperties.Name="לוח עברי ולועזי יחד" />
+                                    <RadioButton x:Name="HebrewModeRadio" x:FieldModifier="internal" Content="עברי"
+                                                 Style="{StaticResource CompactSegmentStyle}" Checked="CalendarModeRadio_Checked"
+                                                 AutomationProperties.Name="לוח עברי" />
+                                    <RadioButton x:Name="GregorianModeRadio" x:FieldModifier="internal" Content="לועזי"
+                                                 Style="{StaticResource CompactSegmentStyle}" Checked="CalendarModeRadio_Checked"
+                                                 AutomationProperties.Name="לוח לועזי" />
+                                </StackPanel>
+                            </Border>
+
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                                <Button x:Name="TodayButton" x:FieldModifier="internal" Style="{StaticResource FooterIconButtonStyle}"
+                                        Content="&#xE8D1;" Click="TodayButton_Click" Visibility="Collapsed"
+                                        ToolTipService.ToolTip="חזרה להיום" AutomationProperties.Name="חזרה להיום" />
+                                <Button x:Name="SettingsButton" x:FieldModifier="internal" Style="{StaticResource FooterIconButtonStyle}"
+                                        Content="&#xE713;" Click="SettingsButton_Click"
+                                        ToolTipService.ToolTip="הגדרות" AutomationProperties.Name="הגדרות" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </Grid>
             </Border>
-
-            <TextBlock DockPanel.Dock="Top" Text="זמני היום" FontSize="12" FontWeight="SemiBold" Margin="16,0,16,6"
-                       Foreground="{DynamicResource SecondaryForegroundBrush}" />
-
-            <TextBlock DockPanel.Dock="Bottom" Text="הזמנים משוערים לפי חישוב אסטרונומי, אין לסמוך על הזמנים להלכה למעשה."
-                       FontSize="10.5" TextWrapping="Wrap" TextAlignment="Center" Margin="16,10,16,10"
-                       Foreground="{DynamicResource SecondaryForegroundBrush}" />
-
-            <Border Style="{StaticResource InsetCardStyle}" Padding="4" Margin="12,0">
-                <ScrollViewer x:Name="ZmanimScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <ItemsControl x:Name="ZmanimList" ItemTemplate="{StaticResource ZmanRowTemplate}"
-                                  AutomationProperties.Name="זמני היום" />
-                </ScrollViewer>
-            </Border>
-        </DockPanel>
-    </Border>
+        </Grid>
+    </Grid>
 </Window>

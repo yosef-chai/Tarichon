@@ -147,9 +147,8 @@ public class ZmanimMethodsTests
     [Fact]
     public void OrHaChaim_DisplayedNetz_IsSeaLevelAndNotBeforePrintedVisibleSunrise()
     {
-        // הנץ הנראה שבלוח: ירושלים 6:34¾ (5.10.2026), תל אביב 6:42 (4.10.2026).
-        // בירושלים הנץ במישור קרוב אליו; בתל אביב ההרים במזרח מאחרים את הנץ
-        // הנראה בכ-5 דקות, ואת זה אי אפשר לחשב בלי מפה טופוגרפית.
+        // הנץ הנראה בלוח: ירושלים 6:34¾ (5.10.2026), תל אביב 6:42 (4.10.2026).
+        // בתל אביב ההרים מאחרים אותו בכ-5 דקות, ואת זה אי אפשר לחשב בלי מפה טופוגרפית.
         AssertNear("06:34:45", Raw(ZmanCalculationMethod.OrHaChaim, new DateTime(2026, 10, 5), Jerusalem)[ZmanimCalendar.NameNetz], "הנץ ירושלים", 1.5);
         DateTime telAviv = Raw(ZmanCalculationMethod.OrHaChaim, new DateTime(2026, 10, 4), TelAviv)[ZmanimCalendar.NameNetz]!.Value;
         Assert.True(telAviv.TimeOfDay <= TimeSpan.Parse("06:42"), $"{telAviv:HH:mm:ss}");
@@ -208,24 +207,32 @@ public class ZmanimMethodsTests
     {
         var options = new ZmanimOptions { Method = ZmanCalculationMethod.OrHaChaim };
 
-        // ברשימות שבהגדרות אין חמץ ורבנו תם, גם בערב פסח ובמוצאי שבת.
+        // ברשימות שבהגדרות אין חמץ, ויש שורות נפרדות לצאת השבת ולרבינו תם, בכל יום.
         foreach (DateTime date in new[] { new DateTime(2027, 4, 21), new DateTime(2026, 10, 10) })
         {
             List<string> settingsList = ZmanimCalendar.Calculate(date, Jerusalem, options, forSettingsList: true).Select(e => e.Key).ToList();
             Assert.DoesNotContain(ZmanimCalendar.NameSofZmanAchilatChametz, settingsList);
             Assert.DoesNotContain(ZmanimCalendar.NameSofZmanBiurChametz, settingsList);
-            Assert.DoesNotContain(ZmanimCalendar.NameRabbeinuTam, settingsList);
+            Assert.Contains(ZmanimCalendar.NameRabbeinuTam, settingsList);
             Assert.Contains(ZmanimCalendar.NameTzeitShabbat, settingsList);
         }
 
-        // זמני החמץ מוצגים תמיד; רבנו תם לפי צאת השבת והחג.
+        // זמני החמץ מוצגים תמיד; צאת השבת ורבינו תם נבחרים בנפרד.
         var settings = new AppSettings { VisibleZmanNames = new List<string> { ZmanimCalendar.NameNetz } };
         Assert.True(settings.IsZmanVisible(ZmanimCalendar.NameSofZmanAchilatChametz));
         Assert.True(settings.IsZmanVisible(ZmanimCalendar.NameSofZmanBiurChametz));
         Assert.False(settings.IsZmanVisible(ZmanimCalendar.NameRabbeinuTam));
 
         settings.VisibleZmanNames.Add(ZmanimCalendar.NameTzeitShabbat);
+        Assert.False(settings.IsZmanVisible(ZmanimCalendar.NameRabbeinuTam));
+        Assert.True(settings.IsZmanVisible(ZmanimCalendar.NameTzeitShabbat));
+
+        // קובץ ישן: רבינו תם ממשיך להופיע פעם אחת, ובחירה חדשה להסתיר אותו נשמרת.
+        SettingsService.MigrateRabbeinuTam(settings);
         Assert.True(settings.IsZmanVisible(ZmanimCalendar.NameRabbeinuTam));
+        settings.VisibleZmanNames.Remove(ZmanimCalendar.NameRabbeinuTam);
+        SettingsService.MigrateRabbeinuTam(settings);
+        Assert.False(settings.IsZmanVisible(ZmanimCalendar.NameRabbeinuTam));
     }
 
     [Fact]

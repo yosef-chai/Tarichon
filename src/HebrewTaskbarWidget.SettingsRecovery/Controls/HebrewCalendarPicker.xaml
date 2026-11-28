@@ -3,122 +3,149 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              FlowDirection="RightToLeft">
 
-    <!-- הצבעים והסגנונות המשותפים (SubtleIconButtonStyle, SegmentedItemStyle וכו') מגיעים מהחלון
-         המארח, שממזג את Themes/SettingsTheme.xaml - לכן כולם DynamicResource. -->
+    <!-- לוח שנה בעיצוב לוח השנה של Windows 11. צבעים מ-Themes/SettingsTheme.xaml ומ-WinUI. -->
     <UserControl.Resources>
-        <!-- תא יום: Content הוא CalendarDayCell. Tag קובע מצב: Selected / Today. -->
+        <!-- תא יום עגול 40x40. המצבים (היום, נבחר, מועד, מחוץ לחודש) מוחלים מהקוד. -->
         <Style x:Key="DayCellButtonStyle" TargetType="Button">
-            <Setter Property="Height" Value="42" />
-            <Setter Property="Margin" Value="1" />
-            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Width" Value="40" />
+            <Setter Property="Height" Value="40" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderBrush" Value="Transparent" />
-            <Setter Property="Foreground" Value="{DynamicResource PrimaryForegroundBrush}" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Foreground" Value="{ThemeResource PrimaryForegroundBrush}" />
+            <Setter Property="CornerRadius" Value="20" />
+            <Setter Property="UseSystemFocusVisuals" Value="True" />
+            <Setter Property="FocusVisualMargin" Value="-2" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" CornerRadius="6" BorderThickness="1"
-                                Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}">
-                            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,1,0,0">
-                                <TextBlock x:Name="PrimaryText" HorizontalAlignment="Center" FontSize="13" LineHeight="15"
-                                           LineStackingStrategy="BlockLineHeight"
-                                           Text="{Binding Content.PrimaryLabel, RelativeSource={RelativeSource TemplatedParent}}"
-                                           Foreground="{TemplateBinding Foreground}" />
-                                <TextBlock x:Name="SecondaryText" HorizontalAlignment="Center" FontSize="9.5" Opacity="0.72"
-                                           Text="{Binding Content.SecondaryLabel, RelativeSource={RelativeSource TemplatedParent}}"
-                                           Foreground="{TemplateBinding Foreground}" />
-                                <!-- נקודה קטנה ליום עם מועד; שם המועד מוצג ב-ToolTip -->
-                                <Ellipse x:Name="HolidayDot" Width="4" Height="4" Margin="0,1,0,0" HorizontalAlignment="Center"
-                                         Fill="{DynamicResource AccentForegroundBrush}" />
+                        <Grid x:Name="Bd" CornerRadius="{TemplateBinding CornerRadius}" Background="{TemplateBinding Background}">
+                            <Border x:Name="HoverLayer" CornerRadius="20" Background="{ThemeResource SubtleFillColorSecondaryBrush}" Opacity="0" />
+                            <Border x:Name="TodayFill" CornerRadius="20" Background="{ThemeResource AccentFillBrush}" Opacity="0" />
+                            <Border x:Name="SelectionRing" CornerRadius="20" BorderThickness="2"
+                                    BorderBrush="{ThemeResource AccentFillBrush}" Opacity="0" />
+                            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                                <ContentPresenter x:Name="Presenter" Content="{TemplateBinding Content}"
+                                                  Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Center"
+                                                  AutomationProperties.AccessibilityView="Raw" />
+                                <!-- נקודה ליום עם מועד; שם המועד ב-ToolTip -->
+                                <Ellipse x:Name="HolidayDot" Width="3" Height="3" Margin="0,1,0,0" HorizontalAlignment="Center"
+                                         Fill="{ThemeResource AccentForegroundBrush}" Opacity="0" />
                             </StackPanel>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="ToolTip" Value="{x:Null}">
-                                <Setter TargetName="HolidayDot" Property="Visibility" Value="Hidden" />
-                            </Trigger>
-                            <DataTrigger Binding="{Binding Content.IsInDisplayedMonth, RelativeSource={RelativeSource Self}}" Value="False">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.42" />
-                            </DataTrigger>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SubtleFillBrush}" />
-                            </Trigger>
-                            <Trigger Property="Tag" Value="Today">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentForegroundBrush}" />
-                                <Setter Property="Foreground" Value="{DynamicResource AccentForegroundBrush}" />
-                                <Setter TargetName="PrimaryText" Property="FontWeight" Value="SemiBold" />
-                            </Trigger>
-                            <Trigger Property="Tag" Value="Selected">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentFillBrush}" />
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentFillBrush}" />
-                                <Setter TargetName="Bd" Property="Opacity" Value="1" />
-                                <Setter TargetName="HolidayDot" Property="Fill" Value="{DynamicResource OnAccentForegroundBrush}" />
-                                <Setter Property="Foreground" Value="{DynamicResource OnAccentForegroundBrush}" />
-                                <Setter TargetName="PrimaryText" Property="FontWeight" Value="SemiBold" />
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentForegroundBrush}" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
+                            <VisualStateManager.VisualStateGroups>
+                                <VisualStateGroup x:Name="CommonStates">
+                                    <VisualState x:Name="Normal" />
+                                    <VisualState x:Name="PointerOver">
+                                        <VisualState.Setters>
+                                            <Setter Target="HoverLayer.Opacity" Value="1" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="Pressed">
+                                        <VisualState.Setters>
+                                            <Setter Target="HoverLayer.Opacity" Value="1" />
+                                            <Setter Target="Presenter.Opacity" Value="0.8" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="Disabled" />
+                                </VisualStateGroup>
+                                <VisualStateGroup x:Name="DayStates">
+                                    <VisualState x:Name="RegularDay" />
+                                    <VisualState x:Name="Today">
+                                        <VisualState.Setters>
+                                            <Setter Target="TodayFill.Opacity" Value="1" />
+                                            <Setter Target="HoverLayer.Visibility" Value="Collapsed" />
+                                            <Setter Target="HolidayDot.Fill" Value="{ThemeResource OnAccentForegroundBrush}" />
+                                            <Setter Target="Presenter.Foreground" Value="{ThemeResource OnAccentForegroundBrush}" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="Selected">
+                                        <VisualState.Setters>
+                                            <Setter Target="SelectionRing.Opacity" Value="1" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                </VisualStateGroup>
+                                <VisualStateGroup x:Name="HolidayStates">
+                                    <VisualState x:Name="NoHoliday" />
+                                    <VisualState x:Name="Holiday">
+                                        <VisualState.Setters>
+                                            <Setter Target="HolidayDot.Opacity" Value="1" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                </VisualStateGroup>
+                                <VisualStateGroup x:Name="MonthStates">
+                                    <VisualState x:Name="InMonth" />
+                                    <VisualState x:Name="OutOfMonth">
+                                        <VisualState.Setters>
+                                            <Setter Target="Presenter.Foreground" Value="{ThemeResource TextFillColorTertiaryBrush}" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                </VisualStateGroup>
+                            </VisualStateManager.VisualStateGroups>
+                        </Grid>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
 
-        <Style x:Key="WeekdayHeaderText" TargetType="TextBlock">
+        <!-- חצים מלאים למעבר חודש, כמו ב-Windows 11: מטרה 32x32 וסמליל 12 -->
+        <Style x:Key="CaretButtonStyle" TargetType="Button" BasedOn="{StaticResource SubtleIconButtonStyle}">
+            <Setter Property="Width" Value="32" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Foreground" Value="{ThemeResource SecondaryForegroundBrush}" />
+        </Style>
+
+        <Style x:Key="WeekdayHeaderText" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
             <Setter Property="HorizontalAlignment" Value="Center" />
-            <Setter Property="FontSize" Value="11" />
-            <Setter Property="Foreground" Value="{DynamicResource SecondaryForegroundBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{ThemeResource PrimaryForegroundBrush}" />
         </Style>
     </UserControl.Resources>
 
     <StackPanel>
-        <!-- בחירת לוח: עברי או לועזי. בשני המצבים כל תא מציג גם את היום בלוח השני. -->
-        <Border Style="{DynamicResource SegmentedHostStyle}" HorizontalAlignment="Center" Margin="0,0,0,10">
-            <StackPanel Orientation="Horizontal">
-                <RadioButton x:Name="HebrewModeRadio" Content="עברי" Style="{DynamicResource SegmentedItemStyle}"
-                             AutomationProperties.Name="לוח עברי" Checked="ModeRadio_Checked" />
-                <RadioButton x:Name="GregorianModeRadio" Content="לועזי" Style="{DynamicResource SegmentedItemStyle}"
-                             AutomationProperties.Name="לוח לועזי" Checked="ModeRadio_Checked" />
-            </StackPanel>
-        </Border>
-
-        <Grid Margin="0,0,0,8">
+        <!-- כותרת החודש בתחילת השורה, וחצים מעלה (קודם) ומטה (הבא) בסופה -->
+        <Grid Margin="6,0,0,4" MinHeight="40">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <!-- בפריסה עברית "אחורה" בצד ימין, ולכן החץ פונה ימינה -->
-            <Button Grid.Column="0" x:Name="PrevMonthButton" Style="{DynamicResource SubtleIconButtonStyle}"
-                    Content="&#xE76C;" FontSize="12" Click="PrevMonthButton_Click"
-                    ToolTip="חודש קודם" AutomationProperties.Name="חודש קודם" />
-
-            <StackPanel Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <TextBlock x:Name="MonthYearText" HorizontalAlignment="Center" FontSize="13.5" FontWeight="SemiBold"
-                           Foreground="{DynamicResource PrimaryForegroundBrush}" />
-                <TextBlock x:Name="SubtitleText" HorizontalAlignment="Center" FontSize="11" Margin="0,1,0,0"
-                           Foreground="{DynamicResource SecondaryForegroundBrush}" />
+            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                <TextBlock x:Name="MonthYearText" x:FieldModifier="internal" Style="{StaticResource BodyStrongTextBlockStyle}"
+                           Foreground="{ThemeResource PrimaryForegroundBrush}" />
+                <TextBlock x:Name="SubtitleText" x:FieldModifier="internal" Style="{StaticResource CaptionTextBlockStyle}"
+                           Foreground="{ThemeResource SecondaryForegroundBrush}" />
             </StackPanel>
 
-            <Button Grid.Column="2" x:Name="NextMonthButton" Style="{DynamicResource SubtleIconButtonStyle}"
-                    Content="&#xE76B;" FontSize="12" Click="NextMonthButton_Click"
-                    ToolTip="חודש הבא" AutomationProperties.Name="חודש הבא" />
+            <Button Grid.Column="1" x:Name="PrevMonthButton" x:FieldModifier="internal" Style="{StaticResource CaretButtonStyle}"
+                    Content="&#xEDDB;" Click="PrevMonthButton_Click"
+                    ToolTipService.ToolTip="חודש קודם" AutomationProperties.Name="חודש קודם" />
+            <Button Grid.Column="2" x:Name="NextMonthButton" x:FieldModifier="internal" Style="{StaticResource CaretButtonStyle}"
+                    Content="&#xEDDC;" Click="NextMonthButton_Click"
+                    ToolTipService.ToolTip="חודש הבא" AutomationProperties.Name="חודש הבא" />
         </Grid>
 
-        <!-- כותרות ימי השבוע: ראשון בעמודה 0, שמוצגת מימין -->
-        <UniformGrid Columns="7" Margin="0,0,0,4">
-            <TextBlock Text="א" Style="{StaticResource WeekdayHeaderText}" />
-            <TextBlock Text="ב" Style="{StaticResource WeekdayHeaderText}" />
-            <TextBlock Text="ג" Style="{StaticResource WeekdayHeaderText}" />
-            <TextBlock Text="ד" Style="{StaticResource WeekdayHeaderText}" />
-            <TextBlock Text="ה" Style="{StaticResource WeekdayHeaderText}" />
-            <TextBlock Text="ו" Style="{StaticResource WeekdayHeaderText}" />
-            <TextBlock Text="ש" Style="{StaticResource WeekdayHeaderText}" />
-        </UniformGrid>
+        <!-- ימי השבוע: ראשון בעמודה 0, שמוצגת מימין -->
+        <Grid Height="40">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="א" Style="{StaticResource WeekdayHeaderText}" />
+            <TextBlock Grid.Column="1" Text="ב" Style="{StaticResource WeekdayHeaderText}" />
+            <TextBlock Grid.Column="2" Text="ג" Style="{StaticResource WeekdayHeaderText}" />
+            <TextBlock Grid.Column="3" Text="ד" Style="{StaticResource WeekdayHeaderText}" />
+            <TextBlock Grid.Column="4" Text="ה" Style="{StaticResource WeekdayHeaderText}" />
+            <TextBlock Grid.Column="5" Text="ו" Style="{StaticResource WeekdayHeaderText}" />
+            <TextBlock Grid.Column="6" Text="ש" Style="{StaticResource WeekdayHeaderText}" />
+        </Grid>
 
-        <Grid x:Name="DaysGrid">
+        <!-- 6 שורות בגובה קבוע; המעבר בין חודשים מונפש מהקוד. חיצים עוברים בין הימים -->
+        <Grid x:Name="DaysGrid" x:FieldModifier="internal" XYFocusKeyboardNavigation="Enabled" TabFocusNavigation="Once">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" />
                 <ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" />

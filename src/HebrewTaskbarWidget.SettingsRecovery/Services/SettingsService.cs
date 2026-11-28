@@ -6,12 +6,8 @@ using HebrewTaskbarWidget.Models;
 
 namespace HebrewTaskbarWidget.Services
 {
-    /// <summary>
-    /// טעינה/שמירה של הגדרות האפליקציה כ-JSON תחת תיקיית ה-AppData של המשתמש,
-    /// וחשיפת מופע יחיד (Singleton) בזיכרון שכל חלקי האפליקציה קוראים/כותבים
-    /// אליו ישירות. כל שינוי שנשמר מפעיל את אירוע <see cref="SettingsChanged"/>
-    /// כדי שהוידג'ט, החלונית ותצוגת שולחן העבודה יתעדכנו מיידית.
-    /// </summary>
+    /// <summary>ההגדרות כ-JSON ב-AppData, במופע יחיד שכל התוכנה עובדת מולו.
+    /// כל שמירה מפעילה את <see cref="SettingsChanged"/>.</summary>
     public static class SettingsService
     {
         private static string SettingsDirectory = Path.Combine(
@@ -44,12 +40,7 @@ namespace HebrewTaskbarWidget.Services
                     AppSettings? loaded = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions);
                     if (loaded is not null)
                     {
-                        // מיגרציה חד-פעמית: קובצי הגדרות ישנים (לפני החלפת
-                        // תיבת הסימון בתפריט התלת-מצבי) שמרו את ההעדפה כ-
-                        // AutoRestartExplorerOnLaunch בוליאני. אם קיים ערך
-                        // ישן כזה, ממירים אותו לערך המקביל בתפריט החדש, ואז
-                        // מנקים את השדה הישן כדי שלא ימשיך "לנצח" שינויים
-                        // עתידיים שייעשו דרך התפריט החדש.
+                        // מיגרציה: AutoRestartExplorerOnLaunch הישן עובר לתפריט, והשדה מתנקה כדי שלא יגבר עליו.
                         if (loaded.AutoRestartExplorerOnLaunch is bool legacyAutoRestart)
                         {
                             loaded.ExplorerAutoLaunchMode = legacyAutoRestart
@@ -58,13 +49,7 @@ namespace HebrewTaskbarWidget.Services
                             loaded.AutoRestartExplorerOnLaunch = null;
                         }
 
-                        // מיגרציה חד-פעמית: קובצי הגדרות ישנים עשויים לשמור
-                        // הפניות לשם הקודם של "צאת הכוכבים" (עם סיומת הזווית
-                        // הטכנית, "צאת הכוכבים (8.5°)") - ברשימת הזמנים
-                        // הגלויים ובכללי ההתראה - לפני שהשם הקנוני שונה
-                        // (הוסרה הסיומת, ראו ZmanimCalendar.NameTzeitHakochavim).
-                        // בלי המיגרציה הזו, הפניות ישנות כאלה פשוט "יפסיקו
-                        // להתאים" בשקט (הזמן ייעלם מהרשימה/הכלל יפסיק לפעול).
+                        // מיגרציה: השם הישן "צאת הכוכבים (8.5°)" ברשימות ובכללים, אחרת הם מפסיקים להתאים בשקט.
                         const string legacyTzeitName = "צאת הכוכבים (8.5°)";
                         if (loaded.VisibleZmanNames is not null)
                         {
@@ -86,6 +71,7 @@ namespace HebrewTaskbarWidget.Services
                         }
 
                         MigrateRemovedZmanMethods(loaded);
+                        MigrateRabbeinuTam(loaded);
                         return loaded;
                     }
                 }
@@ -99,11 +85,8 @@ namespace HebrewTaskbarWidget.Services
             return new AppSettings();
         }
 
-        /// <summary>
-        /// השיטות "זווית שמש" ו-"72 דקות זמניות" הוסרו (נשארו רק הלוחות):
-        /// שיטה כללית ישנה עוברת ללוח אור החיים, דריסה לשיטה ישנה מתבטלת
-        /// (הזמן חוזר לשיטה הכללית), ושורה כפולה בשיטה ישנה נמחקת.
-        /// </summary>
+        /// <summary>"זווית שמש" ו-"72 דקות זמניות" הוסרו: שיטה כללית עוברת לאור החיים,
+        /// דריסה מתבטלת ושורה כפולה נמחקת.</summary>
         internal static void MigrateRemovedZmanMethods(AppSettings settings)
         {
             settings.DefaultZmanCalculationMethod = ZmanimMethods.Normalize(settings.DefaultZmanCalculationMethod);
@@ -119,9 +102,22 @@ namespace HebrewTaskbarWidget.Services
             settings.ZmanDuplicateRows?.RemoveAll(row => !ZmanimMethods.IsLuach(row.Method));
         }
 
+        /// <summary>רבינו תם קיבל הגדרה משלו: מי שהציג את צאת השבת ממשיך לראות גם אותו.</summary>
+        internal static void MigrateRabbeinuTam(AppSettings settings)
+        {
+            if (!settings.RabbeinuTamSeparate && settings.VisibleZmanNames is { } names
+                && names.Contains(ZmanimCalendar.NameTzeitShabbat) && !names.Contains(ZmanimCalendar.NameRabbeinuTam))
+            {
+                names.Add(ZmanimCalendar.NameRabbeinuTam);
+            }
+
+            settings.RabbeinuTamSeparate = true;
+        }
+
         /// <summary>שומר את ההגדרות הנוכחיות לדיסק ומפעיל את אירוע השינוי.</summary>
         public static void Save(AppSettings settings)
         {
+            settings.RabbeinuTamSeparate = true;
             Current = settings;
 
             try
@@ -143,17 +139,11 @@ namespace HebrewTaskbarWidget.Services
                 return;
             }
 
-            // מודיע לתהליכים אחרים (בפרט: הוידג'ט הראשי, אם השמירה בוצעה
-            // מכלי הגישה העצמאי להגדרות שרץ כתהליך נפרד) שיש הגדרות חדשות
-            // לטעון - כדי שהשינוי ייכנס לתוקף מיידית, בלי צורך בהפעלה מחדש.
+            // כדי שהוידג'ט הרץ יחיל את השינוי מיד כשהשמירה באה מכלי ההגדרות העצמאי.
             CrossProcessSignal.BroadcastSettingsChanged();
         }
 
-        /// <summary>
-        /// טוען מחדש את ההגדרות מהדיסק לתוך הזיכרון של התהליך הנוכחי, ומפעיל
-        /// את אירוע השינוי - נקרא כתגובה לאיתות בין-תהליכי מתהליך אחר ששמר
-        /// הגדרות חדשות (ראו <see cref="CrossProcessSignal"/>).
-        /// </summary>
+        /// <summary>נקרא כשתהליך אחר שמר הגדרות (ראו <see cref="CrossProcessSignal"/>).</summary>
         public static void ReloadFromDisk()
         {
             Current = Load();

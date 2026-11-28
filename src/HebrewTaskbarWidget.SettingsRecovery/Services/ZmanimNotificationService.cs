@@ -1,45 +1,39 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Windows.Threading;
+using Microsoft.UI.Xaml;
 using HebrewTaskbarWidget.Models;
 
 namespace HebrewTaskbarWidget.Services
 {
-    /// <summary>
-    /// שירות רקע שבודק אחת ל-30 שניות האם הגיע הזמן להתריע על זמן הלכתי
-    /// קרוב, לפי שני מקורות עצמאיים: (1) הרשימה הראשית (ZmanNotificationRules) -
-    /// שורה אחת לכל זמן, עם דקות-לפני וצליל אופציונלי משלה, ו-(2) "הגדרות
-    /// מתקדמות" (AdvancedNotificationRules) - כללי התראה נוספים ועצמאיים,
-    /// המאפשרים כמה התראות במקביל על אותו זמן. לכל שילוב של זמן/יום/כלל
-    /// ניתנת התראה אחת בלבד (נשמר Set פנימי של "מפתחות" שכבר הותרעו).
-    /// </summary>
+    /// <summary>בודק כל 30 שניות את הרשימה הראשית ואת הכללים המתקדמים.
+    /// כל שילוב של זמן, יום וכלל מתריע פעם אחת.</summary>
     public static class ZmanimNotificationService
     {
-        private static readonly DispatcherTimer Timer = new(DispatcherPriority.Background)
-        {
-            Interval = TimeSpan.FromSeconds(30),
-        };
+        // נוצר ב-Start, על חוט ה-UI (DispatcherTimer של WinUI קשור לחוט שיצר אותו)
+        private static DispatcherTimer? _timer;
 
         private static readonly HashSet<string> AlreadyNotifiedKeys = new();
         private static DateTime _lastCheckedDate = DateTime.MinValue;
 
         public static void Start()
         {
-            Timer.Tick += (_, _) => CheckAndNotify();
-            Timer.Start();
+            if (_timer is not null)
+            {
+                return;
+            }
 
-            // בכוונה לא קוראים ל-CheckAndNotify() באופן מיידי וסינכרוני כאן -
-            // כדי שלא תופיע התראה "בבזק" מיד עם עליית התוכנה (עוד לפני
-            // שהוידג'ט אפילו הספיק להופיע על המסך), אם במקרה "עכשיו" נופל
-            // בתוך חלון התראה פעיל. הבדיקה הראשונה תתבצע בטיק הראשון של
-            // הטיימר (עד 30 שניות מעליית התוכנה) - עיכוב קצר וסביר, שעדיין
-            // שומר על האפשרות "לתפוס" התראה שכבר החל חלון הזמן הפעיל שלה.
+            _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+            _timer.Tick += (_, _) => CheckAndNotify();
+            _timer.Start();
+
+            // לא בודקים מיד, כדי שהתראה לא תקפוץ עוד לפני שהוידג'ט הופיע.
         }
 
         public static void Stop()
         {
-            Timer.Stop();
+            _timer?.Stop();
+            _timer = null;
         }
 
         private static void CheckAndNotify()
@@ -148,7 +142,7 @@ namespace HebrewTaskbarWidget.Services
 
                     if (rule.ShowPopup)
                     {
-                        ShowToast(ZmanimCalendar.GetPopupDisplayName(entry), entry.Time.Value, minutesBefore, rule.ToastDurationSeconds, rule.ToastDarkBackground,
+                        ShowToast(ZmanimCalendar.GetPopupDisplayName(entry), entry.Time.Value, minutesBefore, rule.ToastDurationSeconds,
                             onSnoozeReplaySound: () => NotificationSoundService.PlayForAdvancedRule(rule, entry.Time, entry.VoiceKey));
                     }
 
@@ -157,10 +151,10 @@ namespace HebrewTaskbarWidget.Services
             }
         }
 
-        private static void ShowToast(string zmanName, DateTime zmanTime, double minutesBefore, double? durationSecondsOverride = null, bool? darkBackgroundOverride = null, Action? onSnoozeReplaySound = null)
+        private static void ShowToast(string zmanName, DateTime zmanTime, double minutesBefore, double? durationSecondsOverride = null, Action? onSnoozeReplaySound = null)
         {
             string timeText = AppTimeService.FormatZmanTime(zmanTime);
-            ToastNotificationWindow.Show(zmanName, minutesBefore, timeText, isTest: false, durationSecondsOverride, darkBackgroundOverride, zmanTime, onSnoozeReplaySound);
+            ToastNotificationWindow.Show(zmanName, minutesBefore, timeText, isTest: false, durationSecondsOverride, zmanTime, onSnoozeReplaySound);
         }
     }
 }

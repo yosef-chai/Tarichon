@@ -1,27 +1,20 @@
-using System;
-using System.Linq;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Input;
+using HebrewTaskbarWidget.Interop;
 using HebrewTaskbarWidget.Models;
 using HebrewTaskbarWidget.Services;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
+using Windows.System;
 
 namespace HebrewTaskbarWidget
 {
-    /// <summary>
-    /// חלונית קטנה לעריכת התאמה אישית לזמן בודד - נפתחת בלחיצה על שם הזמן
-    /// ברשימת "אילו זמנים להציג" (לשונית "מיקום וזמנים"). מאפשרת: שם מותאם
-    /// אישית, דריסת שיטת חישוב (לזמנים "רגילים"), הגדרות מיוחדות ל"הדלקת
-    /// נרות"/"צאת הכוכבים", והוספת/הסרת "שורת זמן כפולה" (אותו זמן פעם
-    /// נוספת, בשיטת חישוב אחרת - ראו AppSettings.ZmanDuplicateRow). שתי
-    /// השורות (הראשית והכפולה, כשיש) מוצגות בסימטריה - לכל אחת סמליל מחיקה
-    /// משלה; מחיקת אחת מהן משאירה את השנייה כתצורה החדשה, היחידה, של הזמן.
-    ///
-    /// כל ההגדרות כאן משפיעות על כל מקום בתוכנה שמציג/מתריע על הזמן הזה
-    /// (לוח הזמנים, כללי התראה) - ראו ZmanEntry.Key מול ZmanEntry.DisplayName.
-    /// </summary>
-    public partial class ZmanEditDialog : Window
+    /// <summary>עריכת זמן בודד: שם, שיטת חישוב, הדלקת נרות/צאת הכוכבים ושורה כפולה בשיטה אחרת.
+    /// מחיקת אחת משתי השורות משאירה את השנייה כהגדרה היחידה.</summary>
+    public sealed partial class ZmanEditDialog : Window
     {
+        private const double DialogWidth = 400.0;
+
         private readonly string _baseZmanName;
         private readonly bool _isCandleLighting;
         private readonly bool _isTzeit;
@@ -35,6 +28,11 @@ namespace HebrewTaskbarWidget
 
         /// <summary>השם שמוצג כשאין שם מותאם אישית - שמירה בלי לשנותו אינה יוצרת שם מותאם.</summary>
         private readonly string _defaultDisplayName;
+
+        private Window? _owner;
+        private bool _dialogResult;
+        private bool _closed;
+        private double _fittedScale;
 
         public string? ResultCustomName { get; private set; }
         public ZmanCalculationMethod? ResultMethodOverride { get; private set; }
@@ -57,9 +55,23 @@ namespace HebrewTaskbarWidget
         {
             InitializeComponent();
 
-            // צבעים כמו בחלון האב (גם אם מצב התצוגה שונה שם ועוד לא נשמר)
-            AppTheme.Apply(Resources, SettingsService.Current.SettingsPanelDarkMode);
-            Loaded += (_, _) => AppTheme.CopyPalette(Owner?.Resources, Resources);
+            WindowHelper.ConfigureFloating(this, transparent: true, topmost: true);
+            WindowHelper.SetAppIcon(this);
+            AppTheme.Attach(this);
+            AppMessageBoxWindow.AttachShadow(ShadowHost, RootBorder);
+
+            // שקוף עד שהגודל נקבע לפי התוכן, כדי שלא ייראה הבהוב בגודל ברירת המחדל
+            RootGrid.Opacity = 0;
+            RootGrid.Loaded += RootGrid_Loaded;
+            RootGrid.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(Root_KeyDown), handledEventsToo: true);
+            Closed += (_, _) =>
+            {
+                _closed = true;
+                if (RootGrid.XamlRoot is { } root)
+                {
+                    root.Changed -= XamlRoot_Changed;
+                }
+            };
 
             _baseZmanName = baseZmanName;
             _isCandleLighting = baseZmanName == ZmanimCalendar.NameCandleLighting;
@@ -75,8 +87,7 @@ namespace HebrewTaskbarWidget
                 Method = existingDuplicate.Method,
             };
 
-            // בלי שם מותאם מוצג השם שמתאים לשיטה (בלי "16.1°" בלוח אור החיים, למשל).
-            _defaultDisplayName = ZmanimCalendar.GetSettingsDisplayName(baseZmanName, currentMethodOverride ?? globalDefaultMethod);
+            _defaultDisplayName = ZmanimCalendar.GetPopupDisplayName(baseZmanName);
             string displayNameForTitle = string.IsNullOrWhiteSpace(currentCustomName) ? _defaultDisplayName : currentCustomName!;
             TitleText.Text = $"עריכת \"{displayNameForTitle}\"";
             CustomNameTextBox.Text = currentCustomName ?? _defaultDisplayName;
@@ -98,7 +109,7 @@ namespace HebrewTaskbarWidget
                 CandleLightingByLuachText.Text = luachSelected
                     ? $"ב{ZmanimMethods.Label(globalDefaultMethod)} מדליקים כאן {luachCandleLightingMinutes} דקות לפני השקיעה."
                     : string.Empty;
-                CandleLightingByLuachCheckBox.IsChecked = currentCandleLightingByLuach;
+                CandleLightingByLuachCheckBox.IsOn = currentCandleLightingByLuach;
                 UpdateCandleLightingManualPanel();
                 PrimaryTimeText.Text = FormatTimeOrDash(_computeTimeForMethod(_globalDefaultMethod));
             }
@@ -126,6 +137,47 @@ namespace HebrewTaskbarWidget
 
                 RefreshDuplicateUi();
             }
+        }
+
+        /// <summary>מציג את החלונית כמודאלית לחלון הבעלים. true אם נלחץ "שמירה".</summary>
+        public async Task<bool> ShowAsync(Window owner)
+        {
+            _owner = owner;
+            WindowHelper.CenterOn(this, owner);
+            await WindowHelper.ShowModalAsync(this, owner);
+            return _dialogResult;
+        }
+
+        private void RootGrid_Loaded(object sender, RoutedEventArgs e)
+        {
+            RootGrid.Loaded -= RootGrid_Loaded;
+            _fittedScale = RootGrid.XamlRoot.RasterizationScale;
+            AppMessageBoxWindow.FitDialogToContent(this, _owner, RootBorder, DialogWidth, recenter: true);
+            RootGrid.Opacity = 1;
+            RootGrid.XamlRoot.Changed += XamlRoot_Changed;
+
+            // הצגת/הסתרת שורה כפולה משנה את גובה התוכן - החלון גדל או קטן איתו
+            ContentPanel.SizeChanged += (_, args) =>
+            {
+                if (!_closed && Math.Abs(args.NewSize.Height - args.PreviousSize.Height) >= 1)
+                {
+                    AppMessageBoxWindow.FitDialogToContent(this, _owner, RootBorder, DialogWidth, recenter: false);
+                }
+            };
+
+            CustomNameTextBox.Focus(FocusState.Programmatic);
+        }
+
+        /// <summary>מעבר למסך עם DPI אחר: מחשבים מחדש את הגודל בפיקסלים.</summary>
+        private void XamlRoot_Changed(XamlRoot sender, XamlRootChangedEventArgs args)
+        {
+            if (_closed || sender.RasterizationScale == _fittedScale)
+            {
+                return;
+            }
+
+            _fittedScale = sender.RasterizationScale;
+            AppMessageBoxWindow.FitDialogToContent(this, _owner, RootBorder, DialogWidth, recenter: false);
         }
 
         private static string FormatTimeOrDash(DateTime? time) =>
@@ -157,31 +209,29 @@ namespace HebrewTaskbarWidget
 
         private static string MethodLabel(ZmanCalculationMethod method) => ZmanimMethods.Label(method);
 
+        /// <summary>"לפי הלוח" מבטל את הקלדת הדקות הידנית.</summary>
         private void UpdateCandleLightingManualPanel()
         {
-            bool byLuach = _luachCandleLightingMinutes is not null && CandleLightingByLuachCheckBox.IsChecked == true;
-            CandleLightingManualPanel.IsEnabled = !byLuach;
+            bool byLuach = _luachCandleLightingMinutes is not null && CandleLightingByLuachCheckBox.IsOn;
+            CandleLightingMinutesTextBox.IsEnabled = !byLuach;
+            CandleLightingManualLabel.Opacity = byLuach ? 0.5 : 1.0;
         }
 
-        private void CandleLightingByLuachCheckBox_CheckedChanged(object sender, RoutedEventArgs e) => UpdateCandleLightingManualPanel();
+        private void CandleLightingByLuachCheckBox_Toggled(object sender, RoutedEventArgs e) => UpdateCandleLightingManualPanel();
 
-        // מונע מ-DuplicateToggle_CheckedChanged להגיב לעדכון התכנותי של
-        // DuplicateToggle.IsChecked בתוך RefreshDuplicateUi עצמה - כדי לא
-        // ליצור מעגליות/כפילות מיותרת.
+        // מונע תגובה של DuplicateToggle_Toggled לעדכון מתוך RefreshDuplicateUi
         private bool _suppressToggleEvent;
 
         private void RefreshDuplicateUi()
         {
             _suppressToggleEvent = true;
-            DuplicateToggle.IsChecked = _duplicate is not null;
+            DuplicateToggle.IsOn = _duplicate is not null;
             _suppressToggleEvent = false;
 
             bool hasDuplicate = _duplicate is not null;
             DuplicateDetailsPanel.Visibility = hasDuplicate ? Visibility.Visible : Visibility.Collapsed;
 
-            // כשיש כפילה, שתי השורות (הראשית והכפולה) מוצגות בסימטריה - לכל
-            // אחת תווית שיטה משלה וסמליל מחיקה משלה. בלי כפילה, אלה מוחבאים
-            // (השורה הראשית היא היחידה, אין צורך להסביר "שיטה: X" בנפרד).
+            // תווית שיטה וסמליל מחיקה לשורה הראשית רק כשיש שורה כפולה
             PrimaryMethodText.Visibility = hasDuplicate ? Visibility.Visible : Visibility.Collapsed;
             PrimaryDeleteButton.Visibility = hasDuplicate ? Visibility.Visible : Visibility.Collapsed;
 
@@ -209,9 +259,7 @@ namespace HebrewTaskbarWidget
                 _suppressDuplicateMethodEvent = false;
             }
 
-            // גם בלי כפילה, מעדכנים את תצוגת הזמן הראשית - היא רלוונטית תמיד
-            // (לא רק כשיש כפילה), למרות שהתוויות הנלוות (PrimaryMethodText/
-            // PrimaryDeleteButton) מוצגות רק כשיש כפילה.
+            // זמן השורה הראשית מוצג תמיד, גם בלי כפילה
             PrimaryTimeText.Text = FormatTimeOrDash(_computeTimeForMethod(EffectivePrimaryMethod()));
 
             if (_duplicate is not null)
@@ -258,14 +306,14 @@ namespace HebrewTaskbarWidget
         }
 
         /// <summary>הפעלת/כיבוי המתג "הוסף שורת זמן כפולה" - ראו הערה מפורטת ב-AppSettings.ZmanDuplicateRow.</summary>
-        private void DuplicateToggle_CheckedChanged(object sender, RoutedEventArgs e)
+        private void DuplicateToggle_Toggled(object sender, RoutedEventArgs e)
         {
             if (_suppressToggleEvent)
             {
                 return;
             }
 
-            if (DuplicateToggle.IsChecked == true)
+            if (DuplicateToggle.IsOn)
             {
                 ZmanCalculationMethod otherMethod = FirstOtherMethod(EffectivePrimaryMethod());
 
@@ -291,12 +339,7 @@ namespace HebrewTaskbarWidget
             RefreshDuplicateUi();
         }
 
-        /// <summary>
-        /// מוחקת את השורה ה"ראשית" - מקדמת את הכפילה להיות השורה היחידה/
-        /// החדשה (שם ושיטה שלה הופכים לשם/שיטה הראשיים), בדיוק כאילו זו
-        /// הייתה ההגדרה מההתחלה. ראו דרישה: "החלונית חוזרת להיראות כמו
-        /// שהיה לפני הוספת הזמן הכפול, כששורת הזמן שנותרה היא זו שמוצגת".
-        /// </summary>
+        /// <summary>מחיקת השורה הראשית: השורה הכפולה (שם ושיטה) הופכת לשורה היחידה.</summary>
         private void PrimaryDeleteButton_Click(object sender, RoutedEventArgs e)
         {
             if (_duplicate is null)
@@ -320,7 +363,7 @@ namespace HebrewTaskbarWidget
             {
                 int minutes = ParseClampedInt(CandleLightingMinutesTextBox.Text, fallback: 40, min: 0, max: 60);
                 ResultCandleLightingMinutes = minutes;
-                ResultCandleLightingByLuach = CandleLightingByLuachCheckBox.IsChecked == true;
+                ResultCandleLightingByLuach = CandleLightingByLuachCheckBox.IsOn;
             }
             else
             {
@@ -344,8 +387,7 @@ namespace HebrewTaskbarWidget
                 ResultDuplicateRow = _duplicate;
             }
 
-            DialogResult = true;
-            Close();
+            Finish(true);
         }
 
         private static int ParseClampedInt(string text, int fallback, int min, int max)
@@ -358,18 +400,32 @@ namespace HebrewTaskbarWidget
             return Math.Clamp(value, min, max);
         }
 
-        private void CancelButton_Click(object sender, RoutedEventArgs e)
+        private void CancelButton_Click(object sender, RoutedEventArgs e) => Finish(false);
+
+        private void Finish(bool result)
         {
-            DialogResult = false;
+            if (_closed)
+            {
+                return;
+            }
+
+            _dialogResult = result;
             Close();
         }
 
-        private void Window_KeyDown(object sender, KeyEventArgs e)
+        /// <summary>Escape מבטל; Enter (מחוץ לכפתורים ולרשימות) שומר, כמו כפתור ברירת מחדל.</summary>
+        private void Root_KeyDown(object sender, KeyRoutedEventArgs e)
         {
-            if (e.Key == Key.Escape)
+            if (e.Key == VirtualKey.Escape && !e.Handled)
             {
-                DialogResult = false;
-                Close();
+                e.Handled = true;
+                Finish(false);
+            }
+            else if (e.Key == VirtualKey.Enter &&
+                     FocusManager.GetFocusedElement(RootGrid.XamlRoot) is not (ButtonBase or ComboBox or ToggleSwitch))
+            {
+                e.Handled = true;
+                SaveButton_Click(SaveButton, new RoutedEventArgs());
             }
         }
     }

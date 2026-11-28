@@ -1,112 +1,113 @@
 <Window x:Class="HebrewTaskbarWidget.ZmanEditDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="עריכת זמן"
-        FlowDirection="RightToLeft"
-        WindowStyle="None"
-        AllowsTransparency="True"
-        Background="Transparent"
-        ResizeMode="NoResize"
-        SizeToContent="WidthAndHeight"
-        WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="False"
-        Topmost="True"
-        UseLayoutRounding="True"
-        FontFamily="{DynamicResource UiFont}"
-        FontSize="12.5"
-        TextOptions.TextFormattingMode="Display"
-        KeyDown="Window_KeyDown">
+        Title="עריכת זמן">
 
-    <!-- אותה ערכת עיצוב כמו חלון ההגדרות; הצבעים מוחלים בקוד לפי מצב התצוגה של ההגדרות. -->
-    <Window.Resources>
-        <ResourceDictionary>
-            <ResourceDictionary.MergedDictionaries>
-                <ResourceDictionary Source="/HebrewTaskbarWidget;component/Themes/SettingsTheme.xaml" />
-            </ResourceDictionary.MergedDictionaries>
-        </ResourceDictionary>
-    </Window.Resources>
+    <!-- צבעים וסגנונות: Themes/SettingsTheme.xaml (ממוזג ב-App.xaml); בהיר/כהה לפי מצב התצוגה של ההגדרות -->
+    <Grid x:Name="RootGrid" FlowDirection="RightToLeft" Language="he-IL">
+        <!-- צל (Composition) מאחורי המשטח; השוליים הם המקום שלו -->
+        <Canvas x:Name="ShadowHost" IsHitTestVisible="False" />
+        <Border x:Name="RootBorder" Style="{StaticResource FlyoutSurfaceStyle}" Margin="24,20,24,32" Width="400">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
 
-    <Border x:Name="RootBorder" Style="{StaticResource FlyoutSurfaceStyle}" Margin="16" Width="380">
-        <StackPanel>
-            <StackPanel Margin="22,20,22,18">
-                <TextBlock x:Name="TitleText" FontWeight="SemiBold" FontSize="15" TextWrapping="Wrap" />
+                <!-- נגלל רק כשהחלונית לא נכנסת לגובה המסך -->
+                <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="ContentPanel" Margin="24,24,24,20">
+                        <TextBlock x:Name="TitleText" Style="{StaticResource SubtitleTextBlockStyle}" TextWrapping="Wrap"
+                                   Foreground="{ThemeResource PrimaryForegroundBrush}" />
 
-                <TextBlock Text="שם מותאם אישית" Style="{StaticResource FieldLabel}" Margin="0,16,0,4" />
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBox x:Name="CustomNameTextBox" Grid.Column="0" Height="32" Margin="0" />
-                    <Button x:Name="PrimaryDeleteButton" Grid.Column="1" Content="&#xE74D;" FontFamily="{StaticResource IconFont}"
-                            Style="{StaticResource IconActionButtonStyle}" Width="32" Height="32" Margin="8,0,0,0"
-                            ToolTip="מחיקת השורה הזו (השורה הכפולה תישאר לבד)" AutomationProperties.Name="מחיקת השורה"
-                            Visibility="Collapsed" Click="PrimaryDeleteButton_Click" />
-                </Grid>
-                <TextBlock x:Name="PrimaryMethodText" Style="{StaticResource DescriptionText}" Margin="0,6,0,0" Visibility="Collapsed" />
-                <TextBlock x:Name="PrimaryTimeText" Style="{StaticResource DescriptionText}" Margin="0,2,0,0" />
-
-                <!-- לזמנים רגילים (לא הדלקת נרות) -->
-                <StackPanel x:Name="MethodPanel" Margin="0,14,0,0">
-                    <TextBlock Text="שיטת חישוב" Style="{StaticResource FieldLabel}" />
-                    <ComboBox x:Name="MethodComboBox" HorizontalAlignment="Stretch" SelectionChanged="MethodComboBox_SelectionChanged" />
-                </StackPanel>
-
-                <!-- רק להדלקת נרות -->
-                <StackPanel x:Name="CandleLightingMinutesPanel" Margin="0,14,0,0">
-                    <CheckBox x:Name="CandleLightingByLuachCheckBox" Content="לפי מנהג העיר בלוח" Style="{StaticResource ToggleSwitchStyle}" HorizontalAlignment="Left"
-                              Checked="CandleLightingByLuachCheckBox_CheckedChanged" Unchecked="CandleLightingByLuachCheckBox_CheckedChanged" />
-                    <TextBlock x:Name="CandleLightingByLuachText" Style="{StaticResource DescriptionText}" Margin="0,4,0,10" TextWrapping="Wrap" />
-                    <StackPanel x:Name="CandleLightingManualPanel" Orientation="Horizontal">
-                        <TextBlock Text="דקות לפני השקיעה" VerticalAlignment="Center" />
-                        <TextBox x:Name="CandleLightingMinutesTextBox" Width="52" Margin="10,0,0,0" MaxLength="2" TextAlignment="Center" />
-                    </StackPanel>
-                </StackPanel>
-
-                <!-- רק לצאת הכוכבים -->
-                <StackPanel x:Name="TzeitMinutesPanel" Margin="0,14,0,0">
-                    <TextBlock Text="דקות אחרי שקיעת החמה (ריק = לפי שיטת החישוב)" Style="{StaticResource FieldLabel}" TextWrapping="Wrap" />
-                    <TextBox x:Name="TzeitMinutesTextBox" Width="64" HorizontalAlignment="Left" TextAlignment="Center" />
-                </StackPanel>
-
-                <!-- זמן כפול - לא להדלקת נרות -->
-                <StackPanel x:Name="DuplicateSectionPanel" Margin="0,16,0,0">
-                    <Border BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="0,1,0,0" Margin="0,0,0,14" />
-
-                    <CheckBox x:Name="DuplicateToggle" Content="שורת זמן כפולה" Style="{StaticResource ToggleSwitchStyle}"
-                              HorizontalAlignment="Left"
-                              Checked="DuplicateToggle_CheckedChanged" Unchecked="DuplicateToggle_CheckedChanged" />
-
-                    <StackPanel x:Name="DuplicateDetailsPanel" Margin="0,12,0,0">
-                        <TextBlock Text="שם השורה הכפולה" Style="{StaticResource FieldLabel}" />
+                        <TextBlock Text="שם מותאם אישית" Style="{StaticResource FieldLabel}" Margin="0,16,0,4" />
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBox x:Name="DuplicateNameTextBox" Grid.Column="0" Height="32" Margin="0" />
-                            <Button x:Name="DeleteDuplicateButton" Grid.Column="1" Content="&#xE74D;" FontFamily="{StaticResource IconFont}"
+                            <TextBox x:Name="CustomNameTextBox" Grid.Column="0" MinHeight="32"
+                                     AutomationProperties.Name="שם מותאם אישית" />
+                            <Button x:Name="PrimaryDeleteButton" Grid.Column="1" Content="&#xE74D;"
                                     Style="{StaticResource IconActionButtonStyle}" Width="32" Height="32" Margin="8,0,0,0"
-                                    ToolTip="מחיקת השורה הכפולה" AutomationProperties.Name="מחיקת השורה הכפולה"
-                                    Click="DeleteDuplicateButton_Click" />
+                                    ToolTipService.ToolTip="מחיקת השורה הזו (השורה הכפולה תישאר לבד)" AutomationProperties.Name="מחיקת השורה"
+                                    Visibility="Collapsed" Click="PrimaryDeleteButton_Click" />
                         </Grid>
-                        <TextBlock Text="שיטת החישוב של השורה הכפולה" Style="{StaticResource FieldLabel}" Margin="0,10,0,0" />
-                        <ComboBox x:Name="DuplicateMethodComboBox" HorizontalAlignment="Stretch" SelectionChanged="DuplicateMethodComboBox_SelectionChanged" />
-                        <TextBlock x:Name="DuplicateTimeText" Style="{StaticResource DescriptionText}" Margin="0,2,0,0" />
-                    </StackPanel>
-                </StackPanel>
-            </StackPanel>
+                        <TextBlock x:Name="PrimaryMethodText" Style="{StaticResource DescriptionText}" Margin="0,6,0,0" Visibility="Collapsed" />
+                        <TextBlock x:Name="PrimaryTimeText" Style="{StaticResource DescriptionText}" Margin="0,2,0,0" />
 
-            <!-- כפתורים בתחתית, כמו בחלון ההגדרות -->
-            <Border BorderThickness="0,1,0,0" CornerRadius="0,0,8,8"
-                    BorderBrush="{DynamicResource CardBorderBrush}" Background="{DynamicResource FooterBackgroundBrush}">
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" Margin="22,12">
-                    <Button x:Name="SaveButton" Content="שמירה" Style="{StaticResource PrimaryActionButtonStyle}" IsDefault="True"
-                            Margin="0" Click="SaveButton_Click" />
-                    <Button x:Name="CancelButton" Content="ביטול" Style="{StaticResource ActionButtonStyle}"
-                            Margin="8,0,0,0" Click="CancelButton_Click" />
-                </StackPanel>
-            </Border>
-        </StackPanel>
-    </Border>
+                        <!-- לזמנים רגילים (לא הדלקת נרות) -->
+                        <StackPanel x:Name="MethodPanel" Margin="0,14,0,0">
+                            <TextBlock Text="שיטת חישוב" Style="{StaticResource FieldLabel}" />
+                            <ComboBox x:Name="MethodComboBox" x:FieldModifier="internal" HorizontalAlignment="Stretch" AutomationProperties.Name="שיטת חישוב"
+                                      SelectionChanged="MethodComboBox_SelectionChanged" />
+                        </StackPanel>
+
+                        <!-- רק להדלקת נרות -->
+                        <StackPanel x:Name="CandleLightingMinutesPanel" Margin="0,14,0,0">
+                            <ToggleSwitch x:Name="CandleLightingByLuachCheckBox" x:FieldModifier="internal" OnContent="לפי מנהג העיר בלוח" OffContent="לפי מנהג העיר בלוח"
+                                          Toggled="CandleLightingByLuachCheckBox_Toggled" />
+                            <TextBlock x:Name="CandleLightingByLuachText" x:FieldModifier="internal" Style="{StaticResource DescriptionText}" Margin="0,4,0,10" TextWrapping="Wrap" />
+                            <StackPanel x:Name="CandleLightingManualPanel" x:FieldModifier="internal" Orientation="Horizontal">
+                                <TextBlock x:Name="CandleLightingManualLabel" Text="דקות לפני השקיעה" VerticalAlignment="Center" 
+                                           Foreground="{ThemeResource PrimaryForegroundBrush}" />
+                                <TextBox x:Name="CandleLightingMinutesTextBox" x:FieldModifier="internal" Width="64" Margin="10,0,0,0" MaxLength="2" TextAlignment="Center" FlowDirection="LeftToRight"
+                                         InputScope="Number" AutomationProperties.Name="דקות לפני השקיעה" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <!-- רק לצאת הכוכבים -->
+                        <StackPanel x:Name="TzeitMinutesPanel" Margin="0,14,0,0">
+                            <TextBlock Text="דקות אחרי שקיעת החמה (ריק = לפי שיטת החישוב)" Style="{StaticResource FieldLabel}" TextWrapping="Wrap" />
+                            <TextBox x:Name="TzeitMinutesTextBox" Width="72" HorizontalAlignment="Left" TextAlignment="Center" FlowDirection="LeftToRight"
+                                     InputScope="Number" AutomationProperties.Name="דקות אחרי שקיעת החמה" />
+                        </StackPanel>
+
+                        <!-- זמן כפול - לא להדלקת נרות -->
+                        <StackPanel x:Name="DuplicateSectionPanel" Margin="0,16,0,0">
+                            <Border BorderBrush="{ThemeResource CardBorderBrush}" BorderThickness="0,1,0,0" Margin="0,0,0,14" />
+
+                            <ToggleSwitch x:Name="DuplicateToggle" x:FieldModifier="internal" OnContent="שורת זמן כפולה" OffContent="שורת זמן כפולה"
+                                          Toggled="DuplicateToggle_Toggled" />
+
+                            <StackPanel x:Name="DuplicateDetailsPanel" Margin="0,12,0,0">
+                                <TextBlock Text="שם השורה הכפולה" Style="{StaticResource FieldLabel}" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="DuplicateNameTextBox" Grid.Column="0" MinHeight="32"
+                                             AutomationProperties.Name="שם השורה הכפולה" />
+                                    <Button x:Name="DeleteDuplicateButton" Grid.Column="1" Content="&#xE74D;"
+                                            Style="{StaticResource IconActionButtonStyle}" Width="32" Height="32" Margin="8,0,0,0"
+                                            ToolTipService.ToolTip="מחיקת השורה הכפולה" AutomationProperties.Name="מחיקת השורה הכפולה"
+                                            Click="DeleteDuplicateButton_Click" />
+                                </Grid>
+                                <TextBlock Text="שיטת החישוב של השורה הכפולה" Style="{StaticResource FieldLabel}" Margin="0,10,0,0" />
+                                <ComboBox x:Name="DuplicateMethodComboBox" x:FieldModifier="internal" HorizontalAlignment="Stretch" AutomationProperties.Name="שיטת החישוב של השורה הכפולה"
+                                          SelectionChanged="DuplicateMethodComboBox_SelectionChanged" />
+                                <TextBlock x:Name="DuplicateTimeText" Style="{StaticResource DescriptionText}" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- שורת הכפתורים, כמו אזור הפקודות של ContentDialog: שני כפתורים ברוחב שווה -->
+                <Border Grid.Row="1" BorderThickness="0,1,0,0" CornerRadius="0,0,8,8" Padding="24"
+                        BorderBrush="{ThemeResource CardBorderBrush}" Background="{ThemeResource FooterBackgroundBrush}">
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="SaveButton" x:FieldModifier="internal" Grid.Column="0" Content="שמירה" Style="{StaticResource PrimaryActionButtonStyle}"
+                                Margin="0" HorizontalAlignment="Stretch" Click="SaveButton_Click" />
+                        <Button x:Name="CancelButton" Grid.Column="1" Content="ביטול" Style="{StaticResource ActionButtonStyle}"
+                                Margin="0" HorizontalAlignment="Stretch" Click="CancelButton_Click" />
+                    </Grid>
+                </Border>
+            </Grid>
+        </Border>
+    </Grid>
 </Window>

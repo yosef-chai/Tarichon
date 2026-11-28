@@ -1,34 +1,30 @@
-using System;
-using System.Windows;
-using System.Windows.Documents;
-using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Media.Animation;
+using System.Runtime.InteropServices;
 using HebrewTaskbarWidget.Interop;
 using HebrewTaskbarWidget.Models;
 using HebrewTaskbarWidget.Services;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Input;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Foundation;
+using Windows.Graphics;
 
 namespace HebrewTaskbarWidget
 {
     /// <summary>
-    /// חלונית התראה קטנה ("Toast"), צפה מעל הוידג'ט הראשי (באותו עיצוב
-    /// ומיקום כמו חלונית זמני היום) ונעלמת אוטומטית לאחר מספר שניות. משמשת
-    /// להתראה על התקרבות זמן הלכתי (חלק 3 - התראות), וכן להצגת "נסוי" של
-    /// התראה (בלשונית ההגדרות) לפני שהיא קורית בפועל.
-    ///
-    /// ההודעה בנויה תמיד משתי שורות ממורכזות: "זמן X בעוד N דקות" (שם הזמן
-    /// עצמו מודגש בצבע הדגשה כחול, כמו הזמן הקרוב המודגש בלוח הזמנים) ומתחתיו
-    /// "בשעה HH:MM". אין כותרת קבועה - רק בהתראת "נסוי" מוצגת תווית קטנה
-    /// "(נסוי)" מעל ההודעה, כדי להבהיר שזו לא התראה אמיתית.
+    /// התראה צפה על זמן קרוב (או "נסוי" מההגדרות), בסגנון התראה של Windows 11. נעלמת לבד אחרי כמה שניות.
     /// </summary>
     public partial class ToastNotificationWindow : Window
     {
-        // ברירת מחדל בטוחה אם ההגדרה חסרה/לא תקינה - בפועל תמיד נלקח הערך
-        // המוגדר בהגדרות (AppSettings.NotificationToastDurationSeconds).
+        // אם ההגדרה חסרה או לא תקינה
         private const double DefaultVisibleDurationSeconds = 15.0;
 
-        // מילות מספר בעברית, בלשון נקבה (מתאים לדקדוק "שעות") - 3 ומעלה
-        // בלבד: לשעה אחת ולשעתיים יש מילים ייעודיות (ראו BuildDurationPhrase).
+        // מספרים בלשון נקבה ("שעות"), מ-3 ומעלה; לשעה ולשעתיים יש מילים משלהן
         private static readonly string[] FeminineHourWords =
         {
             "שלוש", "ארבע", "חמש", "שש", "שבע", "שמונה", "תשע", "עשר",
@@ -36,39 +32,48 @@ namespace HebrewTaskbarWidget
             "שש עשרה", "שבע עשרה", "שמונה עשרה", "תשע עשרה",
         };
 
-        private readonly DispatcherTimerWrapper _autoCloseTimer;
+        // טיימרי נודניק פעילים: מוחזקים כאן כדי שימשיכו לרוץ גם אחרי שהחלונית נסגרה
+        private static readonly HashSet<DispatcherQueueTimer> PendingSnoozes = new();
 
-        // נשמרים כדי שכפתור ה"נודניק" יוכל לשחזר/לחשב מחדש התראה מעודכנת
-        // בעוד שתי דקות - גם אחרי שהחלונית הנוכחית כבר נסגרה.
+        private readonly DispatcherTimer _autoCloseTimer;
+
+        // נשמרים כדי שהנודניק יציג התראה מעודכנת גם אחרי שהחלונית נסגרה
         private readonly string _zmanName;
         private readonly bool _isTest;
         private readonly double? _durationSecondsOverride;
-        private readonly bool? _darkBackgroundOverride;
         private readonly DateTime? _zmanTime;
         private readonly Action? _onSnoozeReplaySound;
 
-        public ToastNotificationWindow(string zmanName, double minutesBefore, string timeText, bool isTest, double? durationSecondsOverride = null, bool? darkBackgroundOverride = null, DateTime? zmanTime = null, Action? onSnoozeReplaySound = null)
+        private double _lastScale;
+        private bool _fadingOut;
+        private bool _closed;
+
+        public ToastNotificationWindow(string zmanName, double minutesBefore, string timeText, bool isTest, double? durationSecondsOverride = null, DateTime? zmanTime = null, Action? onSnoozeReplaySound = null)
         {
             InitializeComponent();
 
-            // "עלות השחר" מוצג כאן בלי הסיומת הטכנית ("(16.1°)") - בדיוק כמו
-            // בפופ-אפ לוח הזמנים (ראו ZmanimCalendar.GetPopupDisplayName).
-            // הסיומת ממשיכה להופיע רק ברשימת הבחירה בהגדרות "מיקום וזמנים",
-            // לשם דיוק. הקריאה בטוחה לביצוע גם אם השם כבר נטול-סיומת (למשל
-            // בהחזרת נודניק).
+            WindowHelper.ConfigureFloating(this, transparent: true, topmost: true, noActivate: true);
+            WindowHelper.SetAppIcon(this);
+            AppMessageBoxWindow.AttachShadow(ShadowHost, ToastBorder, blurRadius: 12, offsetY: 2);
+
+            string icon = Path.Combine(AppContext.BaseDirectory, "Assets", "app_128.png");
+            if (File.Exists(icon))
+            {
+                AppIcon.Source = new BitmapImage(new Uri(icon));
+            }
+
+            // בלי הסיומת הטכנית ("(16.1°)"), כמו בלוח הזמנים; בטוח גם לשם שכבר בלעדיה
             zmanName = ZmanimCalendar.GetPopupDisplayName(zmanName);
 
             _zmanName = zmanName;
             _isTest = isTest;
             _durationSecondsOverride = durationSecondsOverride;
-            _darkBackgroundOverride = darkBackgroundOverride;
             _zmanTime = zmanTime;
             _onSnoozeReplaySound = onSnoozeReplaySound;
 
-            SnoozeButton.ToolTip = $"נודניק - הזכר שוב בעוד {Math.Max(1, SettingsService.Current.SnoozeDurationMinutes)} דקות";
+            ToolTipService.SetToolTip(SnoozeButton, $"נודניק - הזכר שוב בעוד {Math.Max(1, SettingsService.Current.SnoozeDurationMinutes)} דקות");
 
-            bool darkBackground = darkBackgroundOverride ?? SettingsService.Current.NotificationToastDarkBackground;
-            ApplyBackgroundTheme(darkBackground);
+            AppTheme.Attach(this);
 
             if (isTest)
             {
@@ -76,21 +81,19 @@ namespace HebrewTaskbarWidget
                 TitleText.Visibility = Visibility.Visible;
             }
 
-            var zmanNameRun = new Run(zmanName) { FontWeight = FontWeights.SemiBold };
-            zmanNameRun.SetResourceReference(TextElement.ForegroundProperty, "AccentForegroundBrush");
+            ZmanNameRun.Text = zmanName;
+            DurationRun.Text = $" {BuildDurationPhrase(minutesBefore)}";
+            TimeRun.Text = $"בשעה {timeText}";
 
-            MessageText.Inlines.Clear();
-            MessageText.Inlines.Add(new Run("זמן "));
-            MessageText.Inlines.Add(zmanNameRun);
-            MessageText.Inlines.Add(new Run($" {BuildDurationPhrase(minutesBefore)}"));
-            MessageText.Inlines.Add(new LineBreak());
-            MessageText.Inlines.Add(new Run($"בשעה {timeText}"));
-
-            Opacity = 0;
-            Loaded += (_, _) =>
+            Root.Loaded += Root_Loaded;
+            Closed += (_, _) =>
             {
-                PositionToast();
-                BeginStoryboard((Storyboard)FindResource("FadeInStoryboard"));
+                _closed = true;
+                _autoCloseTimer?.Stop();
+                if (Root.XamlRoot is { } xamlRoot)
+                {
+                    xamlRoot.Changed -= XamlRoot_Changed;
+                }
             };
 
             double durationSeconds = durationSecondsOverride ?? SettingsService.Current.NotificationToastDurationSeconds;
@@ -99,21 +102,16 @@ namespace HebrewTaskbarWidget
                 durationSeconds = DefaultVisibleDurationSeconds;
             }
 
-            _autoCloseTimer = new DispatcherTimerWrapper(TimeSpan.FromSeconds(durationSeconds), BeginFadeOut);
+            _autoCloseTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(durationSeconds) };
+            _autoCloseTimer.Tick += (_, _) =>
+            {
+                _autoCloseTimer.Stop();
+                BeginFadeOut();
+            };
+            _autoCloseTimer.Start();
         }
 
-        /// <summary>מחיל את ערכת הרקע (כהה - ברירת מחדל, או בהיר) שנבחרה בהגדרות על חלונית ההתראה.</summary>
-        private void ApplyBackgroundTheme(bool dark)
-        {
-            AppTheme.Apply(Resources, dark);
-        }
-
-        /// <summary>
-        /// מפיקה את ביטוי "כמה זמן נותר" בעברית: מתחת לשעה - "בעוד N דקות"
-        /// כרגיל. מעל שעה - "בעוד שעה ו-N דקות" / "בעוד שעתיים ו-N דקות" /
-        /// "בעוד שלוש שעות ו-N דקות" וכן הלאה (בלי "ו-N דקות" כלל אם מדובר
-        /// בשעה/שעתיים/וכו' עגולות, ללא יתרת דקות).
-        /// </summary>
+        /// <summary>"בעוד N דקות", ומעל שעה "בעוד שעתיים ו N דקות" וכו' (בלי דקות כשהשעה עגולה).</summary>
         private static string BuildDurationPhrase(double minutesBeforeRaw)
         {
             int totalMinutes = (int)Math.Round(minutesBeforeRaw);
@@ -141,135 +139,141 @@ namespace HebrewTaskbarWidget
             return minutes > 0 ? $"בעוד {hourPhrase} ו {minutes} דקות" : $"בעוד {hourPhrase}";
         }
 
-        /// <summary>יוצר ומציג התראה חדשה. נקודת הכניסה הנוחה משירות ההתראות (וכן מבדיקות "נסוי" בפאנל ההגדרות).</summary>
-        public static void Show(string zmanName, double minutesBefore, string timeText, bool isTest = false, double? durationSecondsOverride = null, bool? darkBackgroundOverride = null, DateTime? zmanTime = null, Action? onSnoozeReplaySound = null)
+        /// <summary>יוצר ומציג התראה חדשה (משירות ההתראות ומבדיקות "נסוי" בהגדרות).</summary>
+        public static void Show(string zmanName, double minutesBefore, string timeText, bool isTest = false, double? durationSecondsOverride = null, DateTime? zmanTime = null, Action? onSnoozeReplaySound = null)
         {
-            var toast = new ToastNotificationWindow(zmanName, minutesBefore, timeText, isTest, durationSecondsOverride, darkBackgroundOverride, zmanTime, onSnoozeReplaySound);
-            toast.Show();
+            var toast = new ToastNotificationWindow(zmanName, minutesBefore, timeText, isTest, durationSecondsOverride, zmanTime, onSnoozeReplaySound);
+
+            // ממקמים לפני ההצגה, ושוב ב-Loaded כשהתוכן נטען במלואו
+            toast.PositionToast();
+            WindowHelper.ShowWithoutActivating(toast);
+        }
+
+        private void Root_Loaded(object sender, RoutedEventArgs e)
+        {
+            if (Root.XamlRoot is { } xamlRoot)
+            {
+                _lastScale = xamlRoot.RasterizationScale;
+                xamlRoot.Changed -= XamlRoot_Changed;
+                xamlRoot.Changed += XamlRoot_Changed;
+            }
+
+            PositionToast();
+            if (!_fadingOut)
+            {
+                Fade(to: 1, seconds: 0.25);
+            }
+        }
+
+        /// <summary>החלון עבר למסך עם קנה מידה אחר: מודדים וממקמים מחדש.</summary>
+        private void XamlRoot_Changed(XamlRoot sender, XamlRootChangedEventArgs args)
+        {
+            if (_closed || sender.RasterizationScale == _lastScale)
+            {
+                return;
+            }
+
+            _lastScale = sender.RasterizationScale;
+            PositionToast();
         }
 
         /// <summary>
-        /// ממקמת את חלונית ההתראה על המסך, לפי ההגדרה שנבחרה בלשונית
-        /// "התראות" (SettingsService.Current.NotificationToastPositionMode):
-        /// "מעל הוידג'ט" (AboveWidget, ברירת המחדל) עוקבת אחרי מיקומו
-        /// הנוכחי בפועל של הוידג'ט על המסך; שאר האפשרויות (מרכז/פינות/מותאם
-        /// אישית) קבועות ביחס למסך כולו - בדיוק כמו האפשרויות המקבילות
-        /// בלשונית "שולחן עבודה". בכל מקרה, לאחר החישוב הראשוני, המיקום גם
-        /// "נהדק" (Clamp) לגבולות המסך - אותה טכניקה בדיוק שכבר משמשת את
-        /// הוידג'ט הראשי עצמו במיקום שלו (MainWindow.UpdatePosition) - כדי
-        /// שההתראה תמיד תיראה במלואה, בכל אחת מהאפשרויות, ולא תיחתך בשולי
-        /// המסך.
+        /// ממקמת לפי ההגדרה (מעל הוידג'ט, פינה, מרכז או מותאם) ומהדקת לגבולות המסך, בפיקסלים לפי קנה המידה של מסך היעד.
         /// </summary>
         private void PositionToast()
         {
-            UpdateLayout();
+            if (_closed)
+            {
+                return;
+            }
 
-            double popupWidth = ActualWidth > 0 ? ActualWidth : Width;
-            double popupHeight = ActualHeight > 0 ? ActualHeight : Height;
+            Size content = WindowHelper.MeasureContent(this);
+            if (content.Width <= 0 || content.Height <= 0)
+            {
+                return;
+            }
 
             AppSettings settings = SettingsService.Current;
 
-            (double left, double top) = settings.NotificationToastPositionMode == ToastPositionMode.AboveWidget
-                ? ComputeAboveWidgetPosition(popupWidth, popupHeight)
-                : ComputeFixedScreenPosition(settings.NotificationToastPositionMode, settings, popupWidth, popupHeight);
+            Placement placement = settings.NotificationToastPositionMode == ToastPositionMode.AboveWidget
+                ? ComputeAboveWidgetPosition(content)
+                : ComputeFixedScreenPosition(settings.NotificationToastPositionMode, settings, content);
 
-            (Left, Top) = ClampToMonitorBounds(left, top, popupWidth, popupHeight);
+            placement = ClampToMonitorBounds(placement);
+            WindowHelper.MoveAndResizeClient(this, new RectInt32(placement.X, placement.Y, placement.Width, placement.Height));
         }
 
-        /// <summary>מיקום קבוע ביחס למסך כולו (מרכז/ארבע פינות/מותאם אישית) - זהה בדיוק לחישוב המקביל של תצוגת שולחן העבודה (DesktopOverlayWindow.ApplyPosition).</summary>
-        private static (double Left, double Top) ComputeFixedScreenPosition(ToastPositionMode mode, AppSettings settings, double width, double height)
-        {
-            Rect workArea = SystemParameters.WorkArea;
-            const double margin = 16.0;
+        /// <summary>מיקום וגודל בפיקסלים פיזיים, וקנה המידה שלפיו חושבו.</summary>
+        private readonly record struct Placement(int X, int Y, int Width, int Height, double Scale);
 
-            return mode switch
+        private static Placement Sized(Size content, double scale, double x, double y) =>
+            new((int)Math.Round(x), (int)Math.Round(y), (int)Math.Ceiling(content.Width * scale), (int)Math.Ceiling(content.Height * scale), scale);
+
+        /// <summary>מיקום קבוע במסך הראשי (מרכז, פינות או מותאם), כמו בתצוגת שולחן העבודה.</summary>
+        private static Placement ComputeFixedScreenPosition(ToastPositionMode mode, AppSettings settings, Size content)
+        {
+            RectInt32 workArea = DisplayArea.Primary.WorkArea;
+            double scale = GetScaleAt(new PointInt32(workArea.X + workArea.Width / 2, workArea.Y + workArea.Height / 2));
+            Placement size = Sized(content, scale, 0, 0);
+            double margin = 16.0 * scale;
+            double right = workArea.X + workArea.Width;
+            double bottom = workArea.Y + workArea.Height;
+
+            (double left, double top) = mode switch
             {
-                ToastPositionMode.TopLeft => (workArea.Left + margin, workArea.Top + margin),
-                ToastPositionMode.TopRight => (workArea.Right - width - margin, workArea.Top + margin),
-                ToastPositionMode.BottomLeft => (workArea.Left + margin, workArea.Bottom - height - margin),
-                ToastPositionMode.BottomRight => (workArea.Right - width - margin, workArea.Bottom - height - margin),
-                ToastPositionMode.Custom => (settings.NotificationToastCustomX, settings.NotificationToastCustomY),
-                _ => (workArea.Left + (workArea.Width - width) / 2.0, workArea.Top + (workArea.Height - height) / 2.0),
+                ToastPositionMode.TopLeft => (workArea.X + margin, workArea.Y + margin),
+                ToastPositionMode.TopRight => (right - size.Width - margin, workArea.Y + margin),
+                ToastPositionMode.BottomLeft => (workArea.X + margin, bottom - size.Height - margin),
+                ToastPositionMode.BottomRight => (right - size.Width - margin, bottom - size.Height - margin),
+                // נשמרו ביחידות לוגיות, ביחס לקנה המידה של המסך הראשי
+                ToastPositionMode.Custom => (settings.NotificationToastCustomX * scale, settings.NotificationToastCustomY * scale),
+                _ => (workArea.X + (workArea.Width - size.Width) / 2.0, workArea.Y + (workArea.Height - size.Height) / 2.0),
+            };
+
+            return size with { X = (int)Math.Round(left), Y = (int)Math.Round(top) };
+        }
+
+        /// <summary>
+        /// מעל הוידג'ט (נמצא לפי כותרת ב-Win32, כי ייתכן שהוא בתהליך אחר); אם הוא כבוי - מעל כפתור "^".
+        /// </summary>
+        private static Placement ComputeAboveWidgetPosition(Size content)
+        {
+            const double gap = 6.0;
+
+            if (SettingsService.Current.ShowWidget && TryFindLiveWidgetRect(out RECT widgetRect, out double widgetScale))
+            {
+                Placement size = Sized(content, widgetScale, 0, 0);
+                return size with
+                {
+                    X = (int)Math.Round(widgetRect.Left + widgetRect.Width / 2.0 - size.Width / 2.0),
+                    Y = (int)Math.Round(widgetRect.Top - size.Height - gap * widgetScale),
+                };
+            }
+
+            if (TaskbarClockLocator.TryLocateChevronButton(out RECT chevronRect))
+            {
+                // הוידג'ט לא מוצג: מיקום ברירת המחדל שלו, צמוד לכפתור "^"
+                double scale = TaskbarScale();
+                Placement size = Sized(content, scale, 0, 0);
+                return size with
+                {
+                    X = (int)Math.Round((chevronRect.Left + chevronRect.Right) / 2.0 - size.Width / 2.0),
+                    Y = (int)Math.Round(chevronRect.Top - size.Height - gap * scale),
+                };
+            }
+
+            // גיבוי: שורת המשימות לא נגישה - פינת המסך הראשי
+            RectInt32 workArea = DisplayArea.Primary.WorkArea;
+            double primaryScale = GetScaleAt(new PointInt32(workArea.X + workArea.Width / 2, workArea.Y + workArea.Height / 2));
+            Placement fallback = Sized(content, primaryScale, 0, 0);
+            return fallback with
+            {
+                X = (int)Math.Round(workArea.X + workArea.Width - fallback.Width - 16.0 * primaryScale),
+                Y = (int)Math.Round(workArea.Y + workArea.Height - fallback.Height - 16.0 * primaryScale),
             };
         }
 
-        /// <summary>
-        /// מחשבת מיקום מעל הוידג'ט הראשי בפועל (מצב "מעל הוידג'ט") - באותו
-        /// אופן בדיוק כמו חלונית זמני היום (ZmanimPopup.PositionAboveWidget),
-        /// כדי שהעיצוב וההתנהגות יהיו עקביים.
-        ///
-        /// הערה חשובה על מציאת הוידג'ט: הפאנל הראשי נגיש דרך שני קבצי
-        /// הרצה נפרדים לגמרי - התהליך הראשי (HebrewTaskbarWidget.exe) לעומת
-        /// היישום העצמאי לפתיחת פאנל ההגדרות בלבד (HebrewTaskbarWidgetSettings.exe,
-        /// ראו App.xaml.cs מול SettingsRecoveryApp.xaml.cs) - וכשמריצים
-        /// מהיישום העצמאי, הוידג'ט (אם בכלל רץ) הוא **תהליך אחר לגמרי**,
-        /// כך שאין לו אובייקט WPF Window נגיש מתוך התהליך הנוכחי בכלל.
-        /// לכן איתור הוידג'ט נעשה ברמת מערכת ההפעלה (Win32 FindWindow לפי
-        /// הכותרת הקבועה "תאריכון" + GetWindowRect) - טכניקה שעובדת זהה
-        /// בין-תהליכית וגם בתוך אותו תהליך, ומוצאת את הוידג'ט בכל מקרה
-        /// שהוא באמת מוצג על המסך, ללא קשר לתהליך שבו רצה ההתראה.
-        ///
-        /// בדיקת ההגדרה "הצג את הוידג'ט" (ShowWidget) מבוצעת **לפני** חיפוש
-        /// ה-Win32 בכוונה: אם הוידג'ט כבוי בהגדרות, החלון שלו עדיין קיים
-        /// טכנית (Visibility.Hidden - לא נהרס), ו-FindWindow עדיין עשוי
-        /// למצוא אותו למרות שהוא לא באמת מוצג על המסך; לכן מדלגים על החיפוש
-        /// כליל במקרה הזה ועוברים ישר למיקום ברירת המחדל (צמוד לכפתור "^").
-        /// </summary>
-        private static (double Left, double Top) ComputeAboveWidgetPosition(double popupWidth, double popupHeight)
-        {
-            const double gap = 6.0;
-            double left;
-            double top;
-
-            if (SettingsService.Current.ShowWidget && TryFindLiveWidgetRect(out RECT widgetRect, out double widgetDpiScale))
-            {
-                double widgetLeftDip = widgetRect.Left / widgetDpiScale;
-                double widgetTopDip = widgetRect.Top / widgetDpiScale;
-                double widgetWidthDip = widgetRect.Width / widgetDpiScale;
-
-                left = widgetLeftDip + (widgetWidthDip / 2.0) - (popupWidth / 2.0);
-                top = widgetTopDip - popupHeight - gap;
-            }
-            else if (TaskbarClockLocator.TryLocateChevronButton(out RECT chevronRect))
-            {
-                // הוידג'ט לא נמצא בפועל על המסך (כבוי בהגדרות, או שהתוכנה
-                // הראשית לא פועלת כרגע) - ממקמים לפי מיקום ברירת המחדל של
-                // הוידג'ט: צמוד לכפתור "^" (הצג סמלים מוסתרים) בשורת
-                // המשימות, אותו האיתור בדיוק שהוידג'ט עצמו משתמש בו
-                // כברירת מחדל (ChevronAttached).
-                double dpiScale = TaskbarClockLocator.GetTaskbarDpiScale();
-                if (dpiScale <= 0)
-                {
-                    dpiScale = 1.0;
-                }
-
-                double chevronCenterXDip = (chevronRect.Left + chevronRect.Right) / 2.0 / dpiScale;
-                double chevronTopDip = chevronRect.Top / dpiScale;
-
-                left = chevronCenterXDip - (popupWidth / 2.0);
-                top = chevronTopDip - popupHeight - gap;
-            }
-            else
-            {
-                // גיבוי אחרון (לא אמור לקרות בפועל): אם משום מה גם כפתור "^"
-                // לא נמצא (שורת המשימות לא נגישה כרגע) - ממקמים בפינת המסך.
-                Rect workAreaFallback = SystemParameters.WorkArea;
-                left = workAreaFallback.Right - popupWidth - 16.0;
-                top = workAreaFallback.Bottom - popupHeight - 16.0;
-            }
-
-            return (left, top);
-        }
-
-        /// <summary>
-        /// מאתרת ברמת מערכת ההפעלה (לא דרך WPF, כדי שתעבוד גם בין תהליכים
-        /// שונים) את חלון הוידג'ט הראשי החי בפועל על המסך כרגע - לפי
-        /// הכותרת הקבועה שלו, "תאריכון" (ראו MainWindow.xaml, Title;
-        /// לעולם לא משתנה בזמן ריצה). מחזירה גם את ה-DPI המדוייק של המסך
-        /// שבו יושב הוידג'ט עצמו (לא בהכרח אותו מסך של שורת המשימות/הכפתור
-        /// "^", אם הוידג'ט הוזז למסך אחר במצב גרירה חופשית) - לצורך המרה
-        /// מדוייקת מפיקסלים פיזיים ל-DIP.
-        /// </summary>
+        /// <summary>חלון הוידג'ט החי (לפי הכותרת הקבועה "תאריכון") וקנה המידה של המסך שלו.</summary>
         private static bool TryFindLiveWidgetRect(out RECT widgetRect, out double dpiScale)
         {
             IntPtr widgetHwnd = NativeMethods.FindWindow(null, "תאריכון");
@@ -286,131 +290,137 @@ namespace HebrewTaskbarWidget
             return true;
         }
 
-        /// <summary>
-        /// מהדקת מיקום (Left, Top) לגבולות המסך המלאים (לא רק אזור העבודה)
-        /// שבו יושבת שורת המשימות - כך שההתראה לעולם לא תיחתך/תיעלם מחוץ
-        /// לתחום הנראה, גם אם החישוב הראשוני (מעל הוידג'ט, או מעל כפתור
-        /// "^" בברירת המחדל) הציב חלק ממנה מעבר לקצה (בעיקר כשהוידג'ט/כפתור
-        /// יושבים ממש בפינת המסך). אותה טכניקה בדיוק שכבר משמשת את הוידג'ט
-        /// הראשי עצמו (MainWindow.UpdatePosition).
-        /// </summary>
-        private static (double Left, double Top) ClampToMonitorBounds(double left, double top, double width, double height)
+        /// <summary>מהדקת לגבולות המסך של שורת המשימות (או לאזור העבודה הראשי), כדי שההתראה לא תיחתך.</summary>
+        private static Placement ClampToMonitorBounds(Placement p)
         {
-            const double edgeMargin = 8.0;
-
+            int left, top, right, bottom;
             if (TaskbarClockLocator.TryGetTaskbarMonitorFullRect(out RECT monitorRect))
             {
-                double dpiScale = TaskbarClockLocator.GetTaskbarDpiScale();
-                if (dpiScale <= 0)
-                {
-                    dpiScale = 1.0;
-                }
-
-                double monitorLeftDip = monitorRect.Left / dpiScale;
-                double monitorRightDip = monitorRect.Right / dpiScale;
-                double monitorTopDip = monitorRect.Top / dpiScale;
-                double monitorBottomDip = monitorRect.Bottom / dpiScale;
-
-                if (left + width > monitorRightDip - edgeMargin)
-                {
-                    left = monitorRightDip - width - edgeMargin;
-                }
-
-                if (left < monitorLeftDip + edgeMargin)
-                {
-                    left = monitorLeftDip + edgeMargin;
-                }
-
-                if (top < monitorTopDip + edgeMargin)
-                {
-                    top = monitorTopDip + edgeMargin;
-                }
-
-                if (top + height > monitorBottomDip - edgeMargin)
-                {
-                    top = monitorBottomDip - height - edgeMargin;
-                }
-
-                return (left, top);
+                (left, top, right, bottom) = (monitorRect.Left, monitorRect.Top, monitorRect.Right, monitorRect.Bottom);
             }
-
-            // גיבוי: אם איתור המסך המלא נכשל, מהדקים לפחות מול אזור העבודה
-            // (WorkArea) של המסך הראשי - עדיף על שלא להדק בכלל.
-            Rect workArea = SystemParameters.WorkArea;
-
-            if (left + width > workArea.Right - edgeMargin)
+            else
             {
-                left = workArea.Right - width - edgeMargin;
+                RectInt32 workArea = DisplayArea.Primary.WorkArea;
+                (left, top, right, bottom) = (workArea.X, workArea.Y, workArea.X + workArea.Width, workArea.Y + workArea.Height);
             }
 
-            if (left < workArea.Left + edgeMargin)
+            int edgeMargin = (int)Math.Round(8.0 * p.Scale);
+            int x = p.X;
+            int y = p.Y;
+
+            if (x + p.Width > right - edgeMargin)
             {
-                left = workArea.Left + edgeMargin;
+                x = right - p.Width - edgeMargin;
             }
 
-            if (top < workArea.Top + edgeMargin)
+            if (x < left + edgeMargin)
             {
-                top = workArea.Top + edgeMargin;
+                x = left + edgeMargin;
             }
 
-            if (top + height > workArea.Bottom - edgeMargin)
+            if (y < top + edgeMargin)
             {
-                top = workArea.Bottom - height - edgeMargin;
+                y = top + edgeMargin;
             }
 
-            return (left, top);
+            if (y + p.Height > bottom - edgeMargin)
+            {
+                y = bottom - p.Height - edgeMargin;
+            }
+
+            return p with { X = x, Y = y };
+        }
+
+        private static double TaskbarScale()
+        {
+            double scale = TaskbarClockLocator.GetTaskbarDpiScale();
+            return scale > 0 ? scale : 1.0;
+        }
+
+        /// <summary>קנה המידה (פיקסלים ליחידת XAML) של המסך שמכיל את הנקודה.</summary>
+        private static double GetScaleAt(PointInt32 point)
+        {
+            const uint MonitorDefaultToNearest = 2;
+            const int MdtEffectiveDpi = 0;
+            IntPtr monitor = MonitorFromPoint(point, MonitorDefaultToNearest);
+            if (monitor != IntPtr.Zero && GetDpiForMonitor(monitor, MdtEffectiveDpi, out uint dpiX, out _) == 0 && dpiX > 0)
+            {
+                return dpiX / 96.0;
+            }
+
+            return 1.0;
+        }
+
+        private void Fade(double to, double seconds, Action? completed = null)
+        {
+            var animation = new DoubleAnimation { To = to, Duration = new Duration(TimeSpan.FromSeconds(seconds)) };
+            Storyboard.SetTarget(animation, Root);
+            Storyboard.SetTargetProperty(animation, "Opacity");
+
+            var storyboard = new Storyboard();
+            storyboard.Children.Add(animation);
+            if (completed is not null)
+            {
+                storyboard.Completed += (_, _) => completed();
+            }
+
+            storyboard.Begin();
         }
 
         private void BeginFadeOut()
         {
-            Dispatcher.Invoke(() => BeginStoryboard((Storyboard)FindResource("FadeOutStoryboard")));
-        }
+            if (_fadingOut || _closed)
+            {
+                return;
+            }
 
-        private void FadeOutStoryboard_Completed(object? sender, EventArgs e)
-        {
-            Close();
-        }
-
-        private void Border_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
-        {
+            _fadingOut = true;
             _autoCloseTimer.Stop();
-            BeginFadeOut();
+            Fade(to: 0, seconds: 0.4, completed: () =>
+            {
+                if (!_closed)
+                {
+                    Close();
+                }
+            });
+        }
+
+        private void Border_PointerReleased(object sender, PointerRoutedEventArgs e)
+        {
+            if (e.GetCurrentPoint(ToastBorder).Properties.PointerUpdateKind == PointerUpdateKind.LeftButtonReleased)
+            {
+                BeginFadeOut();
+            }
         }
 
         private void CloseButton_Click(object sender, RoutedEventArgs e)
         {
-            _autoCloseTimer.Stop();
             NotificationSoundService.StopAllPlayback();
             BeginFadeOut();
         }
 
         /// <summary>
-        /// "נודניק": סוגר את ההתראה הנוכחית, ומתזמן הופעה חוזרת בעוד שתי
-        /// דקות בדיוק - עם זמן מעודכן (אם ידוע הזמן ההלכתי המקורי, מחשבים
-        /// מחדש כמה זמן נותר וגם את שעת היעד המדוייקת בפועל, לא רק שוב
-        /// את אותו תוכן ישן). הטיימר של הנודניק **לא** תלוי בחיי החלונית
-        /// הנוכחית (שתיסגר מיד) - הוא רץ באופן עצמאי על ה-Dispatcher
-        /// הראשי של האפליקציה, כך שהתזכורת תמיד תגיע גם אחרי שהחלונית
-        /// הנוכחית כבר נעלמה מהמסך.
+        /// סוגר ומציג שוב בעוד N דקות עם זמן מעודכן. הטיימר לא תלוי בחלונית, ולכן ממשיך גם אחרי שנסגרה.
         /// </summary>
         private void SnoozeButton_Click(object sender, RoutedEventArgs e)
         {
-            _autoCloseTimer.Stop();
             NotificationSoundService.StopAllPlayback();
 
             string zmanName = _zmanName;
             bool isTest = _isTest;
             double? durationOverride = _durationSecondsOverride;
-            bool? darkOverride = _darkBackgroundOverride;
             DateTime? targetTime = _zmanTime;
             Action? replaySound = _onSnoozeReplaySound;
 
             int snoozeMinutes = Math.Max(1, SettingsService.Current.SnoozeDurationMinutes);
 
-            var snoozeTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(snoozeMinutes) };
+            DispatcherQueueTimer snoozeTimer = DispatcherQueue.CreateTimer();
+            snoozeTimer.Interval = TimeSpan.FromMinutes(snoozeMinutes);
+            snoozeTimer.IsRepeating = false;
             snoozeTimer.Tick += (_, _) =>
             {
                 snoozeTimer.Stop();
+                PendingSnoozes.Remove(snoozeTimer);
 
                 double updatedMinutesBefore;
                 string updatedTimeText;
@@ -422,47 +432,33 @@ namespace HebrewTaskbarWidget
                 }
                 else
                 {
-                    // אין זמן הלכתי ידוע (למשל התראת "נסוי") - פשוט מציגים
-                    // שוב את אותה הודעה, כ"תזכורת חוזרת" גנרית.
+                    // אין זמן ידוע (למשל "נסוי"): אותה הודעה שוב
                     updatedMinutesBefore = snoozeMinutes;
                     updatedTimeText = AppTimeService.FormatZmanTime(DateTime.Now.AddMinutes(snoozeMinutes));
                 }
 
-                Show(zmanName, updatedMinutesBefore, updatedTimeText, isTest, durationOverride, darkOverride, targetTime, replaySound);
+                try
+                {
+                    Show(zmanName, updatedMinutesBefore, updatedTimeText, isTest, durationOverride, targetTime, replaySound);
 
-                // משמיעים שוב את אותו ערוץ קול/הקראה קולית שהוגדר במקור
-                // (אם היה בכלל) - נודניק אמור לחזור בדיוק על אותה התראה,
-                // לא רק על התצוגה החזותית שלה.
-                replaySound?.Invoke();
+                    // נודניק חוזר גם על הצליל או ההקראה המקוריים
+                    replaySound?.Invoke();
+                }
+                catch (Exception ex)
+                {
+                    ErrorLog.Write("Snooze", ex);
+                }
             };
+            PendingSnoozes.Add(snoozeTimer);
             snoozeTimer.Start();
 
             BeginFadeOut();
         }
 
-        protected override void OnClosed(EventArgs e)
-        {
-            _autoCloseTimer.Stop();
-            base.OnClosed(e);
-        }
-    }
+        [DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromPoint(PointInt32 point, uint flags);
 
-    /// <summary>עטיפה קטנה סביב DispatcherTimer להפעלת פעולה חד-פעמית לאחר השהיה.</summary>
-    internal sealed class DispatcherTimerWrapper
-    {
-        private readonly System.Windows.Threading.DispatcherTimer _timer;
-
-        public DispatcherTimerWrapper(TimeSpan delay, Action callback)
-        {
-            _timer = new System.Windows.Threading.DispatcherTimer { Interval = delay };
-            _timer.Tick += (_, _) =>
-            {
-                _timer.Stop();
-                callback();
-            };
-            _timer.Start();
-        }
-
-        public void Stop() => _timer.Stop();
+        [LibraryImport("shcore.dll")]
+        private static partial int GetDpiForMonitor(IntPtr monitor, int dpiType, out uint dpiX, out uint dpiY);
     }
 }

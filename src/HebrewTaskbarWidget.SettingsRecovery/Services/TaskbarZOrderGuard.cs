@@ -1,41 +1,12 @@
 using System;
-using System.Windows.Threading;
+using System.Runtime.InteropServices;
+using Microsoft.UI.Dispatching;
 using HebrewTaskbarWidget.Interop;
 
 namespace HebrewTaskbarWidget.Services
 {
-    /// <summary>
-    /// שומר שהוידג'ט יישאר מעל שורת המשימות.
-    ///
-    /// שורת המשימות היא בעצמה חלון "עליון" (Topmost), ובכל פעם שהיא מופעלת -
-    /// לחיצה על התחל, על סמל או על שטח ריק, ופתיחה של תוכנה - Explorer מעלה
-    /// אותה לראש החלונות העליונים, מעל הוידג'ט. עד עכשיו טיימר החזיר את הוידג'ט
-    /// למעלה כל 150 מ"ש בלי לבדוק כלום, אבל הטיימר רץ על אותו תהליכון כמו
-    /// מדידת מיקום השעון (UI Automation מול Explorer), ובדיוק כש-Explorer
-    /// עסוק המדידה נתקעה, הטיימר לא רץ, והוידג'ט נשאר מוסתר.
-    ///
-    /// עכשיו, בנוסף לכך שהמדידה רצה ברקע (ראו TaskbarClockLocator):
-    /// - אירועי מערכת מפעילים בדיקה מיד: שינוי בסדר השכבות של החלונות
-    ///   הראשיים (את העלאת שורת המשימות Windows מדווח עליו כשינוי סדר של
-    ///   "שולחן העבודה", לא של שורת המשימות עצמה), החלפת החלון הפעיל, והצגת
-    ///   חלונות של Explorer. אחריהם בדיקות צפופות (כל 16 מ"ש) במשך שנייה
-    ///   וחצי - כי Explorer מעלה את שורת המשימות שוב כמה רגעים אחרי האירוע.
-    /// - בין האירועים - בדיקה כל 100 מ"ש, כרשת ביטחון.
-    /// - הבדיקה עצמה זולה (מעבר על החלונות שמעל הוידג'ט), והוידג'ט מועלה רק
-    ///   אם שורת המשימות באמת מעליו או שהוא איבד את מצב ה"עליון". כך אין
-    ///   הצפה של קריאות - הבעיה שבגללה ניסיון קודם עם אירועי מערכת (0.5.4)
-    ///   הוסר.
-    ///
-    /// תפריט ההתחל הוא מקרה אחר: כשהוא פתוח, Windows מעביר את שורת המשימות
-    /// ל"שכבה" (Band) של ה-Shell, שמצוירת מעל כל החלונות העליונים הרגילים.
-    /// לתוכנה רגילה אין דרך להיכנס לשכבה הזו, ולכן שום העלאה לא עוזרת - זו
-    /// הסיבה שהוידג'ט נעלם כל עוד התחל פתוח. אבל חלון שבבעלות (Owner) שורת
-    /// המשימות עובר איתה לשכבה, ותמיד נשאר מעליה - ראו <see cref="AttachToTaskbar"/>.
-    /// שאר המנגנון נשאר כרשת ביטחון (למשל אם Explorer עולה מחדש).
-    ///
-    /// רץ על תהליכון הממשק של הוידג'ט: שינוי סדר השכבות של חלון מתבצע תמיד
-    /// בתהליכון שיצר אותו, כך שאין טעם להריץ אותו במקום אחר.
-    /// </summary>
+    /// <summary>שומר את הוידג'ט מעל שורת המשימות: בדיקה אחרי אירועי מערכת וכל 100 מ"ש, והעלאה רק כשצריך.
+    /// כשהתחל פתוח רק בעלות של שורת המשימות עוזרת (<see cref="AttachToTaskbar"/>).</summary>
     internal sealed class TaskbarZOrderGuard : IDisposable
     {
         private static readonly TimeSpan IdleInterval = TimeSpan.FromMilliseconds(100);
@@ -47,7 +18,7 @@ namespace HebrewTaskbarWidget.Services
         private const int MaxRaisesPerSecond = 20;
 
         private readonly IntPtr _hwnd;
-        private readonly DispatcherTimer _timer;
+        private readonly DispatcherQueueTimer _timer;
 
         // שמירת הפניה ל-delegate: אחרת ה-GC עלול לאסוף אותו בזמן שה-Hook עדיין פעיל.
         private readonly NativeMethods.WinEventDelegate _winEventProc;
@@ -66,11 +37,13 @@ namespace HebrewTaskbarWidget.Services
         private bool _paused;
         private bool _disposed;
 
-        public TaskbarZOrderGuard(IntPtr hwnd, Dispatcher dispatcher)
+        public TaskbarZOrderGuard(IntPtr hwnd, DispatcherQueue dispatcherQueue)
         {
             _hwnd = hwnd;
             _winEventProc = OnWinEvent;
-            _timer = new DispatcherTimer(DispatcherPriority.Send, dispatcher) { Interval = IdleInterval };
+            _timer = dispatcherQueue.CreateTimer();
+            _timer.Interval = IdleInterval;
+            _timer.IsRepeating = true;
             _timer.Tick += (_, _) => OnTimerTick();
         }
 
@@ -123,20 +96,8 @@ namespace HebrewTaskbarWidget.Services
             BeginBurst();
         }
 
-        /// <summary>
-        /// הופך את שורת המשימות לבעלים (Owner) של הוידג'ט. כך הוידג'ט:
-        /// - עובר יחד איתה לשכבת ה-Shell כשתפריט ההתחל או החיפוש פתוחים
-        ///   (נבדק: בלי בעלים הוידג'ט נשאר בשכבה הרגילה ומוסתר; עם בעלים הוא
-        ///   עובר לאותה שכבה). Windows מעביר חלונות בבעלות רק ברגע שהשכבה
-        ///   משתנה, ולכן הבעלות צריכה להיות קבועה ולא רק כשהתפריט נפתח.
-        /// - נשאר תמיד מעליה בסדר השכבות, בלי מאבק.
-        ///
-        /// בעלות בין תהליכים מחברת את תורי הקלט של שני התהליכונים, כך שתקיעה
-        /// של אחד הייתה תוקעת גם את הקלט של השני. מנתקים את החיבור מיד (נבדק:
-        /// המעבר בין השכבות ממשיך לעבוד גם אחרי הניתוק), ובודקים שוב מדי פעם.
-        /// כש-Explorer נסגר החלון שלנו לא נהרס - רק הבעלות מתאפסת (נבדק), והיא
-        /// מוחזרת לשורת המשימות החדשה.
-        /// </summary>
+        /// <summary>בעלות של שורת המשימות מעבירה את הוידג'ט איתה לשכבת ה-Shell כשהתחל פתוח, ולכן קבועה.
+        /// תורי הקלט של שני התהליכונים מנותקים מיד, כדי שתקיעה של אחד לא תתקע את השני.</summary>
         private void AttachToTaskbar()
         {
             IntPtr tray = NativeMethods.FindWindow("Shell_TrayWnd", null);
@@ -172,10 +133,8 @@ namespace HebrewTaskbarWidget.Services
             }
         }
 
-        /// <summary>
-        /// מעלה את הוידג'ט אם שורת המשימות מעליו (או אם איבד את מצב ה"עליון").
-        /// מחזיר true אם הועלה.
-        /// </summary>
+        /// <summary>שומר את הוידג'ט מעל שורת המשימות, אבל לא מעל חלון במסך מלא שמכסה אותה.
+        /// מחזיר true אם הסדר תוקן.</summary>
         public bool EnsureAboveTaskbar()
         {
             if (_disposed || _paused || !NativeMethods.IsWindowVisible(_hwnd))
@@ -183,17 +142,15 @@ namespace HebrewTaskbarWidget.Services
                 return false;
             }
 
-            bool lostTopmost = (NativeMethods.GetWindowLong(_hwnd, NativeMethods.GWL_EXSTYLE) & NativeMethods.WS_EX_TOPMOST) == 0;
+            IntPtr tray = NativeMethods.FindWindow("Shell_TrayWnd", null);
+            bool topmost = IsTopmost(_hwnd);
+            bool trayTopmost = tray == IntPtr.Zero || IsTopmost(tray);
+            (bool aboveTray, bool trayCovered, bool overFullScreen) = ScanAbove(tray);
 
-            // כשתוכנה במסך מלא (סרט, משחק) פעילה, Explorer מוריד את שורת המשימות
-            // מ"עליון", והוידג'ט שבבעלותה יורד איתה (נבדק). שם הוא צריך להישאר -
-            // מוסתר מאחורי המסך המלא כמו שורת המשימות, ולא לצוף מעליו.
-            if (lostTopmost && IsOwnedByNonTopmostTaskbar())
-            {
-                return false;
-            }
-
-            if (!lostTopmost && !IsTaskbarAbove())
+            // במסך מלא Explorer מוריד את שורת המשימות מ"עליון", אבל הוידג'ט לא תמיד יורד איתה
+            bool tooHigh = overFullScreen || (topmost && !trayTopmost);
+            bool tooLow = !aboveTray || (!topmost && trayTopmost);
+            if (!tooHigh && !tooLow)
             {
                 return false;
             }
@@ -214,57 +171,85 @@ namespace HebrewTaskbarWidget.Services
 
             _raisesInWindow++;
 
+            IntPtr insertAfter = trayTopmost && !trayCovered ? NativeMethods.HWND_TOPMOST : DirectlyAbove(tray, trayTopmost);
             NativeMethods.SetWindowPos(
                 _hwnd,
-                NativeMethods.HWND_TOPMOST,
+                insertAfter,
                 0, 0, 0, 0,
                 NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_NOOWNERZORDER);
 
             if (now - _lastLogUtc > TimeSpan.FromSeconds(1))
             {
                 _lastLogUtc = now;
-                PositionDiagnosticsLogger.Log(lostTopmost
-                    ? "הוידג'ט איבד את מצב העליון - הוחזר"
-                    : "שורת המשימות עלתה מעל הוידג'ט - הוידג'ט הוחזר מעליה");
+                PositionDiagnosticsLogger.Log(tooHigh
+                    ? "חלון במסך מלא מכסה את שורת המשימות - הוידג'ט הורד איתה"
+                    : "הוידג'ט ירד מתחת לשורת המשימות - הוחזר מעליה");
             }
 
             return true;
         }
 
-        private bool IsOwnedByNonTopmostTaskbar()
-        {
-            IntPtr owner = NativeMethods.GetWindowLongPtr(_hwnd, NativeMethods.GWLP_HWNDPARENT);
-            return owner != IntPtr.Zero &&
-                   owner == NativeMethods.FindWindow("Shell_TrayWnd", null) &&
-                   (NativeMethods.GetWindowLong(owner, NativeMethods.GWL_EXSTYLE) & NativeMethods.WS_EX_TOPMOST) == 0;
-        }
+        private static bool IsTopmost(IntPtr hwnd) =>
+            (NativeMethods.GetWindowLong(hwnd, NativeMethods.GWL_EXSTYLE) & NativeMethods.WS_EX_TOPMOST) != 0;
 
-        /// <summary>האם שורת המשימות הראשית נמצאת מעל הוידג'ט בסדר השכבות.</summary>
-        private bool IsTaskbarAbove()
+        /// <summary>המקום שמיד מעל שורת המשימות, מתחת לכל מה שמכסה אותה.</summary>
+        private IntPtr DirectlyAbove(IntPtr tray, bool trayTopmost)
         {
-            IntPtr tray = NativeMethods.FindWindow("Shell_TrayWnd", null);
-            if (tray == IntPtr.Zero)
+            IntPtr previous = NativeMethods.GetWindow(tray, NativeMethods.GW_HWNDPREV);
+            if (previous == _hwnd)
             {
-                return false;
+                previous = NativeMethods.GetWindow(previous, NativeMethods.GW_HWNDPREV);
             }
 
-            IntPtr window = _hwnd;
+            if (!trayTopmost && (previous == IntPtr.Zero || IsTopmost(previous)))
+            {
+                return NativeMethods.HWND_NOTOPMOST;
+            }
+
+            return previous == IntPtr.Zero ? NativeMethods.HWND_TOPMOST : previous;
+        }
+
+        /// <summary>סורק מלמטה את החלונות שמעל שורת המשימות: האם הוידג'ט ביניהם, האם חלון במסך מלא
+        /// מכסה אותה, והאם הוידג'ט מעל החלון הזה.</summary>
+        private (bool AboveTray, bool TrayCovered, bool OverFullScreen) ScanAbove(IntPtr tray)
+        {
+            if (tray == IntPtr.Zero)
+            {
+                return (true, false, false);
+            }
+
+            var monitor = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+            NativeMethods.GetMonitorInfo(NativeMethods.MonitorFromWindow(_hwnd, NativeMethods.MONITOR_DEFAULTTONEAREST), ref monitor);
+
+            bool above = false, covered = false, overFullScreen = false;
+            IntPtr window = tray;
             for (int i = 0; i < MaxWindowsToWalk; i++)
             {
                 window = NativeMethods.GetWindow(window, NativeMethods.GW_HWNDPREV);
                 if (window == IntPtr.Zero)
                 {
-                    return false;
+                    break;
                 }
 
-                if (window == tray)
+                if (window == _hwnd)
                 {
-                    return true;
+                    above = true;
+                    overFullScreen = covered;
+                }
+                else
+                {
+                    covered = covered || IsFullScreen(window, monitor.rcMonitor);
                 }
             }
 
-            return false;
+            return (above, covered, overFullScreen);
         }
+
+        private static bool IsFullScreen(IntPtr window, RECT monitor) =>
+            NativeMethods.IsWindowVisible(window)
+            && NativeMethods.GetWindowRect(window, out RECT r)
+            && r.Left <= monitor.Left && r.Top <= monitor.Top && r.Right >= monitor.Right && r.Bottom >= monitor.Bottom
+            && !(NativeMethods.DwmGetWindowAttribute(window, NativeMethods.DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0);
 
         private void OnWinEvent(IntPtr hook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint eventThread, uint eventTime)
         {
@@ -291,7 +276,19 @@ namespace HebrewTaskbarWidget.Services
             _burstUntilUtc = DateTime.UtcNow + BurstDuration;
             if (_timer.Interval != BurstInterval)
             {
-                _timer.Interval = BurstInterval;
+                SetInterval(BurstInterval);
+            }
+        }
+
+        // שינוי מרווח של DispatcherQueueTimer פעיל נכנס לתוקף רק בהפעלה מחדש
+        private void SetInterval(TimeSpan interval)
+        {
+            bool running = _timer.IsRunning;
+            _timer.Stop();
+            _timer.Interval = interval;
+            if (running)
+            {
+                _timer.Start();
             }
         }
 
@@ -304,7 +301,7 @@ namespace HebrewTaskbarWidget.Services
 
             if (_timer.Interval == BurstInterval && DateTime.UtcNow > _burstUntilUtc)
             {
-                _timer.Interval = IdleInterval;
+                SetInterval(IdleInterval);
             }
 
             if (_timer.Interval == IdleInterval)

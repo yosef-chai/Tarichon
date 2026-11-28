@@ -1,21 +1,25 @@
-using System;
-using System.Collections.Generic;
 using System.Globalization;
-using System.Linq;
-using System.Windows;
-using System.Windows.Automation;
-using System.Windows.Input;
-using System.Windows.Media;
+using System.Numerics;
+using System.Runtime.InteropServices;
 using HebrewTaskbarWidget.Interop;
 using HebrewTaskbarWidget.Models;
 using HebrewTaskbarWidget.Services;
+using Microsoft.UI.Composition;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
+using Windows.Foundation;
+using Windows.Graphics;
+using Windows.System;
+using Windows.UI.ViewManagement;
 
 namespace HebrewTaskbarWidget
 {
-    /// <summary>
-    /// פריט תצוגה בודד ברשימת הזמנים - עוטף <see cref="ZmanEntry"/> עם מחרוזת
-    /// זמן מפורמטת (או "—" אם לא ניתן היה לחשב), נוחה ל-Binding ב-XAML.
-    /// </summary>
+    /// <summary>שורה ברשימת הזמנים: שם וזמן מפורמט ("—" אם לא חושב).</summary>
     public sealed class ZmanDisplayItem
     {
         public required string Name { get; init; }
@@ -32,14 +36,29 @@ namespace HebrewTaskbarWidget
         };
     }
 
-    /// <summary>
-    /// חלונית לוח הזמנים: פרטי היום הנבחר, זמני היום ההלכתיים, ניווט בין ימים ולוח שנה
-    /// עברי/לועזי לקפיצה לתאריך. נפתחת בלחיצה על הוידג'ט ונסגרת כשמאבדת פוקוס.
-    /// </summary>
+    /// <summary>בוחר את תבנית השורה: רגילה, או מודגשת לזמן הקרוב.</summary>
+    public sealed partial class ZmanRowTemplateSelector : DataTemplateSelector
+    {
+        public DataTemplate? Normal { get; set; }
+        public DataTemplate? Next { get; set; }
+
+        protected override DataTemplate? SelectTemplateCore(object item) =>
+            item is ZmanDisplayItem { IsNext: true } ? Next : Normal;
+
+        protected override DataTemplate? SelectTemplateCore(object item, DependencyObject container) => SelectTemplateCore(item);
+    }
+
+    /// <summary>לוח השנה וזמני היום מעל הוידג'ט, בעיצוב לוח השנה של Windows 11. נסגר באיבוד פוקוס.</summary>
     public partial class ZmanimPopup : Window
     {
         /// <summary>השוליים השקופים סביב המשטח (בשביל הצל) - ראו Margin ב-ZmanimPopup.xaml.</summary>
         internal const double ShadowInset = 12.0;
+
+        /// <summary>רוחב החלון: המשטח (338 ומסגרת של 1 מכל צד) ועוד שולי הצל משני הצדדים.</summary>
+        private const double PopupWidth = 338 + 2 + 2 * ShadowInset;
+
+        /// <summary>גובה החלון כשלא נקבע מיקום מעל הוידג'ט.</summary>
+        private const double DefaultHeight = 720;
 
         /// <summary>המרווח הנראה בין תחתית הלוח לראש הוידג'ט.</summary>
         private const double GapAboveWidget = 6.0;
@@ -50,25 +69,43 @@ namespace HebrewTaskbarWidget
         /// <summary>גובה מינימלי לחלון, גם במסך נמוך מאוד (הרשימה נגללת).</summary>
         internal const double MinWindowHeight = 360.0;
 
+        // משכי הכניסה והיציאה של Fluent
+        private static readonly TimeSpan OpenDuration = TimeSpan.FromMilliseconds(300);
+        private static readonly TimeSpan CloseDuration = TimeSpan.FromMilliseconds(167);
+        private static readonly TimeSpan ExpandDuration = TimeSpan.FromMilliseconds(250);
+
+        // גובה שורת זמן ברשימה (ZmanRowContainerStyle)
+        private const double ZmanRowHeight = 32.0;
+
         private static readonly CultureInfo HebrewCulture = new("he-IL");
-
-        // מיקום החישוב נלקח מהגדרות המשתמש; ברירת המחדל היא ירושלים.
-        private GeoLocation _location = SettingsService.BuildLocation();
-
-        private DateTime _selectedDate = AppTimeService.Today();
-
-        private double _widgetLeft;
-        private double _widgetWidth;
 
         private static readonly string[] DayOfWeekNames =
         {
             "יום ראשון", "יום שני", "יום שלישי", "יום רביעי", "יום חמישי", "יום שישי", "יום שבת",
         };
 
-        private GlobalClickWatcher? _clickWatcher;
+        // מיקום החישוב נלקח מהגדרות המשתמש; ברירת המחדל היא ירושלים.
+        private GeoLocation _location = SettingsService.BuildLocation();
 
-        // ה-HWND של הוידג'ט נחשב "מוגן": לחיצה עליו לא סוגרת כאן את הפופ-אפ, אלא
-        // מגיעה ל-ToggleZmanimPopup שסוגר אותו. אחרת הפופ-אפ היה נסגר ונפתח מחדש מיד.
+        private DateTime _selectedDate = AppTimeService.Today();
+
+        // מיקום הוידג'ט בפיקסלים פיזיים, כפי שהתקבל ב-PositionAboveWidget (null = לא נקבע)
+        private (double Left, double Top, double Width)? _widget;
+
+        /// <summary>מצב "צמוד לקצה" של הוידג'ט בזמן הפתיחה, כפי שחושב ב-MainWindow - נצרך רק ביישור Auto.</summary>
+        private WidgetAttachSide? _widgetEdgeSnapAlignment;
+
+        private GlobalClickWatcher? _clickWatcher;
+        private double _lastScale;
+        private bool _closed;
+        private bool _closing;
+        private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _slideTimer;
+        private bool? _expanded;
+        private int _regionTop = -1;
+        private SizeInt32 _regionSize;
+        private Storyboard? _expandStoryboard;
+
+        // לחיצה על הוידג'ט לא סוגרת כאן, אלא ב-ToggleZmanimPopup; אחרת הלוח היה נסגר ונפתח מחדש
         private readonly IntPtr _additionalProtectedHandle;
 
         public ZmanimPopup(IntPtr additionalProtectedHandle = default)
@@ -77,103 +114,425 @@ namespace HebrewTaskbarWidget
 
             InitializeComponent();
 
-            ApplyTheme(SettingsService.Current.ZmanimPopupDarkMode);
-            HebrewDatePicker.SetMode(SettingsService.Current.ZmanimPopupCalendarGregorian ? CalendarSystem.Gregorian : CalendarSystem.Hebrew);
+            WindowHelper.ConfigureFloating(this, transparent: true, topmost: true, noActivate: false);
+            // במקום האנימציה של המערכת יש החלקה, והתוכן מוסתר עד שהיא מתחילה
+            WindowHelper.DisableSystemTransitions(this);
+            SlideHost.Opacity = 0;
+            _slideTimer = DispatcherQueue.CreateTimer();
+            _slideTimer.IsRepeating = false;
+            _slideTimer.Tick += (_, _) => OnSlideEnded();
+
+            WindowHelper.SetAppIcon(this);
+            WindowHelper.ResizeClientDip(this, PopupWidth, DefaultHeight);
+            AppMessageBoxWindow.AttachShadow(ShadowHost, Surface, blurRadius: 12, offsetY: 2);
+
+            AppTheme.Attach(this);
+            ApplyCalendarMode(SettingsService.Current.ZmanimPopupCalendarMode);
+            ApplyZmanimExpanded(SettingsService.Current.ZmanimPopupZmanimExpanded);
             RefreshDisplay();
+
+            Root.PreviewKeyDown += Root_PreviewKeyDown;
+            Root.SizeChanged += (_, _) => UpdateClickRegion();
+            Surface.SizeChanged += (_, _) => UpdateClickRegion();
+            Root.SizeChanged += (_, _) => SnapZmanimListHeight();
+            Surface.SizeChanged += (_, _) => SnapZmanimListHeight();
+            Root.Loaded += Root_Loaded;
+            Activated += ZmanimPopup_Activated;
 
             SettingsService.SettingsChanged += SettingsService_SettingsChanged;
             Closed += (_, _) =>
             {
+                _closed = true;
                 SettingsService.SettingsChanged -= SettingsService_SettingsChanged;
+                if (Root.XamlRoot is { } xamlRoot)
+                {
+                    xamlRoot.Changed -= XamlRoot_Changed;
+                }
+
                 _clickWatcher?.Dispose();
                 _clickWatcher = null;
+                _slideTimer.Stop();
             };
+        }
 
-            // Deactivated לא תמיד עקבי בחלון AllowsTransparency+Topmost, ולכן
-            // GlobalClickWatcher משמש רשת ביטחון ברמת Win32. נרשם רק כשיש HWND.
-            SourceInitialized += (_, _) =>
+        /// <summary>מציג את החלון ומפעיל אותו (כדי לקבל מקלדת ולהיסגר באיבוד פוקוס).</summary>
+        public void Show()
+        {
+            if (_closed)
             {
-                IntPtr myHandle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+                return;
+            }
+
+            // Activated לא תמיד עקבי בחלון צף ותמיד-עליון, ולכן GlobalClickWatcher משמש רשת ביטחון ברמת Win32
+            if (_clickWatcher is null)
+            {
+                IntPtr myHandle = WindowHelper.GetHwnd(this);
                 _clickWatcher = new GlobalClickWatcher(
-                    onClickOutside: () => Dispatcher.BeginInvoke(new Action(() =>
-                    {
-                        // מגן מסגירה כפולה (Deactivated וה-Watcher עשויים לפעול יחד)
-                        if (IsLoaded)
-                        {
-                            Close();
-                        }
-                    })),
+                    onClickOutside: () => DispatcherQueue.TryEnqueue(CloseOnce),
                     getProtectedRootHandles: () => _additionalProtectedHandle != IntPtr.Zero
                         ? new[] { myHandle, _additionalProtectedHandle }
                         : new[] { myHandle });
-            };
+            }
+
+            Activate();
+        }
+
+        /// <summary>לחיצה חוזרת על הוידג'ט: סוגר, ובאמצע סגירה פותח בחזרה מהמקום הנוכחי.</summary>
+        public void Toggle()
+        {
+            if (!_closing)
+            {
+                CloseOnce();
+                return;
+            }
+
+            _closing = false;
+            Show();
+            Slide(opening: true, fromCurrent: true);
+        }
+
+        /// <summary>סוגר פעם אחת בלבד (איבוד פוקוס, לחיצה בחוץ ו-Escape עשויים להגיע יחד).</summary>
+        private void CloseOnce()
+        {
+            if (_closed || _closing)
+            {
+                return;
+            }
+
+            _closing = true;
+            Slide(opening: false, fromCurrent: true);
+        }
+
+        /// <summary>החלקה מאחורי שורת המשימות ואליה, כמו לוח השנה של Windows, בעקומות התנועה של Fluent.</summary>
+        private void Slide(bool opening, bool fromCurrent)
+        {
+            _slideTimer.Stop();
+            if (SlideHost.XamlRoot is null || Surface.ActualHeight <= 0 || !new UISettings().AnimationsEnabled)
+            {
+                OnSlideEnded();
+                return;
+            }
+
+            TimeSpan duration = opening ? OpenDuration : CloseDuration;
+            var hidden = new Vector3(0, (float)(Surface.ActualHeight + 2 * ShadowInset), 0);
+            Compositor compositor = ElementCompositionPreview.GetElementVisual(SlideHost).Compositor;
+            CompositionEasingFunction easing = opening
+                ? compositor.CreateCubicBezierEasingFunction(new Vector2(0, 0), new Vector2(0, 1))
+                : compositor.CreateCubicBezierEasingFunction(new Vector2(1, 0), new Vector2(1, 1));
+
+            Vector3KeyFrameAnimation animation = compositor.CreateVector3KeyFrameAnimation();
+            animation.Target = nameof(UIElement.Translation);
+            animation.Duration = duration;
+            if (!fromCurrent)
+            {
+                animation.InsertKeyFrame(0, hidden);
+            }
+
+            animation.InsertKeyFrame(1, opening ? Vector3.Zero : hidden, easing);
+
+            ClipToWorkArea();
+            SlideHost.StartAnimation(animation);
+            SlideHost.Opacity = 1;
+
+            // טיימר ולא CompositionScopedBatch: נסגר גם אם הרינדור נעצר (מסך כבוי)
+            _slideTimer.Interval = duration + TimeSpan.FromMilliseconds(30);
+            _slideTimer.Start();
+        }
+
+        /// <summary>בזמן התנועה לא מצייר מעל שורת המשימות.</summary>
+        private void ClipToWorkArea()
+        {
+            double height = Root.ActualHeight;
+            if (_widget is { } w)
+            {
+                RectInt32 work = WindowHelper.GetWorkAreaAt(new PointInt32((int)(w.Left + w.Width / 2), (int)w.Top));
+                double visible = (work.Y + work.Height - AppWindow.Position.Y) / Root.XamlRoot.RasterizationScale;
+                if (visible > Root.ActualHeight / 2)
+                {
+                    height = Math.Min(height, visible);
+                }
+            }
+
+            Root.Clip = new RectangleGeometry { Rect = new Rect(0, 0, Root.ActualWidth, height) };
+        }
+
+        private void OnSlideEnded()
+        {
+            if (_closed)
+            {
+                return;
+            }
+
+            if (_closing)
+            {
+                Close();
+                return;
+            }
+
+            Root.Clip = null;
+            SlideHost.Opacity = 1;
+            UpdateClickRegion();
+        }
+
+        private void Root_Loaded(object sender, RoutedEventArgs e)
+        {
+            if (Root.XamlRoot is { } xamlRoot)
+            {
+                _lastScale = xamlRoot.RasterizationScale;
+                xamlRoot.Changed -= XamlRoot_Changed;
+                xamlRoot.Changed += XamlRoot_Changed;
+            }
+
+            UpdateClickRegion();
+            if (!_closing)
+            {
+                Slide(opening: true, fromCurrent: false);
+            }
+
+            // בלי פוקוס המקלדת לא מגיעה לחלון (Escape); Pointer כדי שלא תוצג מסגרת מיקוד
+            ExpandButton.Focus(FocusState.Pointer);
+        }
+
+        /// <summary>מעבר למסך עם DPI אחר (או שינוי קנה המידה): ממקמים מחדש ומעדכנים את אזור הלחיצה.</summary>
+        private void XamlRoot_Changed(XamlRoot sender, XamlRootChangedEventArgs args)
+        {
+            if (_closed || sender.RasterizationScale == _lastScale)
+            {
+                return;
+            }
+
+            _lastScale = sender.RasterizationScale;
+            if (_widget is null)
+            {
+                WindowHelper.ResizeClientDip(this, PopupWidth, DefaultHeight);
+            }
+            else
+            {
+                ApplyPlacement();
+            }
+
+            UpdateClickRegion();
         }
 
         private void SettingsService_SettingsChanged(object? sender, EventArgs e)
         {
-            _location = SettingsService.BuildLocation();
-            Dispatcher.Invoke(() =>
+            // השמירה עשויה להגיע מחוט אחר; אם התור כבר נסגר (יציאה) אין מה לעדכן
+            _ = DispatcherQueue.TryEnqueue(() =>
             {
-                ApplyTheme(SettingsService.Current.ZmanimPopupDarkMode);
+                if (_closed)
+                {
+                    return;
+                }
+
+                _location = SettingsService.BuildLocation();
+                ApplyCalendarMode(SettingsService.Current.ZmanimPopupCalendarMode);
+                ApplyZmanimExpanded(SettingsService.Current.ZmanimPopupZmanimExpanded);
                 RefreshDisplay();
             });
         }
 
+        /// <summary>מציג את מצב התצוגה בכפתורים ובלוח, בלי לשמור.</summary>
+        private void ApplyCalendarMode(CalendarDisplayMode mode)
+        {
+            // הלוח קודם, כדי ש-CalendarModeRadio_Checked יזהה שאין שינוי ולא ישמור
+            if (HebrewDatePicker.DisplayMode != mode)
+            {
+                HebrewDatePicker.SetMode(mode);
+            }
+
+            BothModeRadio.IsChecked = mode == CalendarDisplayMode.Both;
+            HebrewModeRadio.IsChecked = mode == CalendarDisplayMode.Hebrew;
+            GregorianModeRadio.IsChecked = mode == CalendarDisplayMode.Gregorian;
+        }
+
+        private void CalendarModeRadio_Checked(object sender, RoutedEventArgs e)
+        {
+            CalendarDisplayMode mode = ReferenceEquals(sender, HebrewModeRadio) ? CalendarDisplayMode.Hebrew
+                : ReferenceEquals(sender, GregorianModeRadio) ? CalendarDisplayMode.Gregorian
+                : CalendarDisplayMode.Both;
+
+            // גם הצבה מהקוד מפעילה Checked; שומרים רק שינוי אמיתי
+            if (HebrewDatePicker is null || HebrewDatePicker.DisplayMode == mode)
+            {
+                return;
+            }
+
+            HebrewDatePicker.SetMode(mode);
+            UpdateHeaderDate();
+            AppSettings settings = SettingsService.Current;
+            settings.ZmanimPopupCalendarMode = mode;
+            SettingsService.Save(settings);
+        }
+
+        /// <summary>מציג או מסתיר את זמני היום ומעדכן את חץ הכפתור (מטה = מכווץ).</summary>
+        private void ApplyZmanimExpanded(bool expanded, bool animate = false)
+        {
+            // השמירה של לחיצה חוזרת לכאן דרך SettingsChanged, ואסור לה לקטוע את האנימציה
+            if (_expanded == expanded)
+            {
+                return;
+            }
+
+            _expanded = expanded;
+            if (animate && SlideHost.XamlRoot is not null && new UISettings().AnimationsEnabled)
+            {
+                AnimateExpand(expanded);
+            }
+            else
+            {
+                FinishExpand();
+            }
+
+            string tip = expanded ? "הסתרת זמני היום" : "הצגת זמני היום";
+            ExpandButton.Content = expanded ? "" : "";
+            ToolTipService.SetToolTip(ExpandButton, tip);
+            AutomationProperties.SetName(ExpandButton, tip);
+        }
+
+        /// <summary>הגובה גדל או קטן והזמנים נחשפים במקומם, בלי לזוז; בלחיצה חוזרת ממשיך מהגובה הנוכחי.</summary>
+        private void AnimateExpand(bool expanded)
+        {
+            double from = ZmanimSection.Visibility == Visibility.Visible ? ZmanimHost.ActualHeight : 0;
+            double opacity = ZmanimSection.Visibility == Visibility.Visible ? ZmanimSection.Opacity : 0;
+
+            // מדידת הגובה המלא, עם רשימה בכפולות של שורה
+            _expandStoryboard?.Stop();
+            _expandStoryboard = null;
+            ResetSectionLayout();
+            ZmanimSection.Visibility = Visibility.Visible;
+            Root.UpdateLayout();
+            SnapZmanimListHeight();
+            Root.UpdateLayout();
+            double full = ZmanimHost.ActualHeight;
+
+            ZmanimSection.Height = full;
+            ZmanimSection.VerticalAlignment = VerticalAlignment.Bottom;
+            ZmanimHost.Height = from;
+            Root.UpdateLayout();
+
+            var storyboard = new Storyboard();
+            AddAnimation(storyboard, ZmanimHost, "Height", from, expanded ? full : 0);
+            AddAnimation(storyboard, ZmanimSection, "Opacity", opacity, expanded ? 1 : 0);
+            storyboard.Completed += (_, _) =>
+            {
+                if (ReferenceEquals(_expandStoryboard, storyboard) && !_closed)
+                {
+                    FinishExpand();
+                }
+            };
+
+            _expandStoryboard = storyboard;
+            UpdateClickRegion();
+            storyboard.Begin();
+        }
+
+        private static void AddAnimation(Storyboard storyboard, DependencyObject target, string property, double from, double to)
+        {
+            // KeySpline לא ניתן לשיתוף בין אנימציות
+            var easing = new KeySpline { ControlPoint1 = new Point(0, 0), ControlPoint2 = new Point(0, 1) };
+            var animation = new DoubleAnimationUsingKeyFrames { EnableDependentAnimation = true };
+            animation.KeyFrames.Add(new DiscreteDoubleKeyFrame { KeyTime = TimeSpan.Zero, Value = from });
+            animation.KeyFrames.Add(new SplineDoubleKeyFrame { KeyTime = ExpandDuration, Value = to, KeySpline = easing });
+            Storyboard.SetTarget(animation, target);
+            Storyboard.SetTargetProperty(animation, property);
+            storyboard.Children.Add(animation);
+        }
+
+        private void FinishExpand()
+        {
+            Storyboard? storyboard = _expandStoryboard;
+            _expandStoryboard = null;
+            ZmanimSection.Visibility = _expanded == true ? Visibility.Visible : Visibility.Collapsed;
+            ResetSectionLayout();
+            storyboard?.Stop();
+            SnapZmanimListHeight();
+            UpdateClickRegion();
+        }
+
+        private void ResetSectionLayout()
+        {
+            ZmanimHost.Height = double.NaN;
+            ZmanimSection.Height = double.NaN;
+            ZmanimSection.VerticalAlignment = VerticalAlignment.Stretch;
+            ZmanimSection.Opacity = 1;
+        }
+
+        private void ExpandButton_Click(object sender, RoutedEventArgs e)
+        {
+            bool expanded = _expanded != true;
+            ApplyZmanimExpanded(expanded, animate: true);
+            AppSettings settings = SettingsService.Current;
+            settings.ZmanimPopupZmanimExpanded = expanded;
+            SettingsService.Save(settings);
+        }
+
+        /// <summary>כותרת קצרה כמו ב-Windows ("שבת 28 נובמבר"), ושורת מידע בלי לחזור על אותו תאריך.</summary>
+        private void UpdateHeaderDate()
+        {
+            string day = DayOfWeekNames[(int)_selectedDate.DayOfWeek].Replace("יום ", string.Empty);
+            int hebrewYear = HebrewDateFormatter.Calendar.GetYear(_selectedDate);
+            string hebrewShort = $"{HebrewGematria.FormatDay(HebrewDateFormatter.Calendar.GetDayOfMonth(_selectedDate))} " +
+                HebrewDateFormatter.GetMonthName(HebrewDateFormatter.Calendar.GetMonth(_selectedDate), HebrewDateFormatter.Calendar.IsLeapYear(hebrewYear));
+            bool hebrewMode = HebrewDatePicker.DisplayMode == CalendarDisplayMode.Hebrew;
+            HeaderDateText.Text = hebrewMode
+                ? $"{day} {hebrewShort}"
+                : $"{day} {_selectedDate.Day} {CalendarMonthBuilder.GetGregorianMonthName(_selectedDate.Month)}";
+
+            string? parasha = ParashaService.GetParashaName(_selectedDate);
+            string other = hebrewMode ? FormatGregorianLong(_selectedDate) : HebrewDateFormatter.Format(_selectedDate).BottomLine;
+            DayInfoText.Text = parasha is null ? other : $"{other} · פרשת {parasha}";
+        }
+
         private void SettingsButton_Click(object sender, RoutedEventArgs e)
         {
-            if (Application.Current.MainWindow is MainWindow mainWindow)
-            {
-                mainWindow.OpenSettings();
-            }
+            App.WidgetWindow?.OpenSettings();
         }
 
         /// <summary>
-        /// מחליף בין רקע כהה לבהיר. נשמר מיד (בלי לחכות לפאנל ההגדרות) כדי שההעדפה
-        /// תישמר גם אם הפופ-אפ נסגר. אותה העדפה חלה גם על תפריט ההקשר של הוידג'ט.
-        /// </summary>
-        private void ThemeToggleButton_Click(object sender, RoutedEventArgs e)
-        {
-            AppSettings settings = SettingsService.Current;
-            bool newDarkMode = !settings.ZmanimPopupDarkMode;
-
-            settings.ZmanimPopupDarkMode = newDarkMode;
-            SettingsService.Save(settings);
-
-            ApplyTheme(newDarkMode);
-        }
-
-        /// <summary>מחילה את הפלטה המשותפת ומעדכנת את סמל הכפתור (שמש = מעבר לבהיר, ירח = מעבר לכהה).</summary>
-        internal void ApplyTheme(bool dark)
-        {
-            AppTheme.Apply(Resources, dark);
-
-            string tip = dark ? "מעבר למצב בהיר" : "מעבר למצב כהה";
-            ThemeToggleButton.Content = dark ? "" : "";
-            ThemeToggleButton.ToolTip = tip;
-            AutomationProperties.SetName(ThemeToggleButton, tip);
-        }
-
-        /// <summary>מצב "צמוד לקצה" של הוידג'ט בזמן הפתיחה, כפי שחושב ב-MainWindow - נצרך רק ביישור Auto.</summary>
-        private WidgetAttachSide? _widgetEdgeSnapAlignment;
-
-        /// <summary>
-        /// ממקמת את הלוח מעל הוידג'ט לפי היישור שבהגדרות: אוטומטי (ממורכז, או צמוד לקצה
-        /// אם הוידג'ט צמוד לקצה מסך), ממורכז, צמוד לקצה הימני או צמוד לקצה השמאלי.
-        /// יש לקרוא לה לפני Show: החלון נפתח ישר במקומו ובגודלו, ולא זז אחר כך.
+        /// ממקמת מעל הוידג'ט לפי היישור שבהגדרות. הארגומנטים בפיקסלים פיזיים; לקרוא לפני Show.
         /// </summary>
         public void PositionAboveWidget(double widgetLeft, double widgetTop, double widgetWidth, WidgetAttachSide? widgetEdgeSnapAlignment = null)
         {
-            _widgetLeft = widgetLeft;
-            _widgetWidth = widgetWidth;
+            _widget = (widgetLeft, widgetTop, widgetWidth);
             _widgetEdgeSnapAlignment = widgetEdgeSnapAlignment;
+            ApplyPlacement();
+        }
 
-            if (TryGetWorkAreaTop(out double workTop))
+        /// <summary>מחשבת ביחידות XAML של מסך הוידג'ט וממירה לפיקסלים לפי קנה המידה שלו.</summary>
+        private void ApplyPlacement()
+        {
+            if (_widget is not { } w || _closed)
             {
-                Height = ComputeWindowHeight(widgetTop, workTop);
+                return;
             }
 
-            Left = ComputeLeft(Width);
-            Top = ComputePopupTop(widgetTop, Height);
+            double scale = GetWidgetScale();
+            RectInt32 work = WindowHelper.GetWorkAreaAt(new PointInt32((int)(w.Left + w.Width / 2), (int)w.Top));
+
+            double height = ComputeWindowHeight(w.Top / scale, work.Y / scale);
+            double left = ComputeLeft(w.Left / scale, w.Width / scale, PopupWidth);
+            double top = ComputePopupTop(w.Top / scale, height);
+
+            WindowHelper.MoveAndResizeClient(this, new RectInt32(
+                (int)Math.Round(left * scale),
+                (int)Math.Round(top * scale),
+                (int)Math.Ceiling(PopupWidth * scale),
+                (int)Math.Ceiling(height * scale)));
+        }
+
+        /// <summary>קנה המידה של המסך שעליו הוידג'ט (החלון עצמו עוד לא בהכרח שם).</summary>
+        private double GetWidgetScale()
+        {
+            if (_additionalProtectedHandle != IntPtr.Zero)
+            {
+                uint dpi = NativeMethods.GetDpiForWindow(_additionalProtectedHandle);
+                if (dpi > 0)
+                {
+                    return dpi / 96.0;
+                }
+            }
+
+            return WindowHelper.GetScale(this);
         }
 
         /// <summary>כל הגובה הפנוי מראש אזור העבודה ועד מעל הוידג'ט, כולל שולי הצל.</summary>
@@ -181,7 +540,7 @@ namespace HebrewTaskbarWidget
             Math.Max(MinWindowHeight, widgetTop - GapAboveWidget - workAreaTop - TopScreenMargin + 2 * ShadowInset);
 
         /// <summary>מיקום ה-Left של החלון לפי היישור הנוכחי, כולל קיזוז שולי הצל.</summary>
-        private double ComputeLeft(double popupWidth)
+        private double ComputeLeft(double widgetLeft, double widgetWidth, double popupWidth)
         {
             ZmanimPopupAlignment alignment = SettingsService.Current.ZmanimPopupAlignment;
 
@@ -195,7 +554,7 @@ namespace HebrewTaskbarWidget
                 };
             }
 
-            return ComputePopupLeft(alignment, _widgetLeft, _widgetWidth, popupWidth);
+            return ComputePopupLeft(alignment, widgetLeft, widgetWidth, popupWidth);
         }
 
         /// <summary>חישוב טהור של Left: המשטח הנראה (בלי שולי הצל) מיושר לוידג'ט.</summary>
@@ -213,42 +572,63 @@ namespace HebrewTaskbarWidget
         internal static double ComputePopupTop(double widgetTop, double popupHeight) =>
             widgetTop - popupHeight + ShadowInset - GapAboveWidget;
 
-        /// <summary>ראש אזור העבודה של המסך שעליו הוידג'ט, ביחידות WPF של הוידג'ט.</summary>
-        private bool TryGetWorkAreaTop(out double workTopDip)
+        /// <summary>
+        /// אזור החלון מוגבל למשטח ולשולי הצל, כך שלחיצה באזור השקוף שמעליו מגיעה לחלון שמתחת (בכל תהליך).
+        /// </summary>
+        private void UpdateClickRegion()
         {
-            workTopDip = 0;
-            IntPtr handle = _additionalProtectedHandle;
-            if (handle == IntPtr.Zero)
+            if (_closed || Root.XamlRoot is not { } xamlRoot || Surface.ActualHeight <= 0)
             {
-                return false;
+                return;
             }
 
-            const uint MonitorDefaultToNearest = 2;
-            IntPtr monitor = NativeMethods.MonitorFromWindow(handle, MonitorDefaultToNearest);
-            var info = new MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<MONITORINFO>() };
-            if (monitor == IntPtr.Zero || !NativeMethods.GetMonitorInfo(monitor, ref info))
+            double scale = xamlRoot.RasterizationScale;
+            SizeInt32 size = AppWindow.Size;
+            double surfaceTop = Surface.TransformToVisual(SlideHost).TransformPoint(new Point(0, 0)).Y;
+
+            // בזמן ההרחבה כל החלון באזור, כדי לא לעדכן אותו בכל פריים
+            int top = _expandStoryboard is not null ? 0 : Math.Clamp((int)Math.Floor((surfaceTop - ShadowInset) * scale), 0, size.Height);
+            if (top == _regionTop && size.Width == _regionSize.Width && size.Height == _regionSize.Height)
             {
-                return false;
+                return;
             }
 
-            // החלון עוד לא מוצג, ולכן קנה המידה נלקח מהוידג'ט (שעל אותו מסך)
-            double scaleY = System.Windows.Interop.HwndSource.FromHwnd(handle)?.CompositionTarget?.TransformToDevice.M22
-                            ?? VisualTreeHelper.GetDpi(this).DpiScaleY;
-            workTopDip = info.rcWork.Top / scaleY;
-            return true;
+            _regionTop = top;
+            _regionSize = size;
+
+            IntPtr region = CreateRectRgn(0, top, size.Width, size.Height);
+            if (region == IntPtr.Zero)
+            {
+                return;
+            }
+
+            // אחרי הצלחה המערכת אחראית לאזור; רק בכישלון משחררים אותו כאן
+            if (SetWindowRgn(WindowHelper.GetHwnd(this), region, true) == 0)
+            {
+                _ = DeleteObject(region);
+            }
+        }
+
+        /// <summary>רשימה שנגללת נחתכת בין שורות ולא באמצע שורה: הגובה בכפולות של שורה.
+        /// המקום הפנוי = גובה הרשימה ועוד מה שנשאר בחלון מעל המשטח.</summary>
+        private void SnapZmanimListHeight()
+        {
+            if (_closed || _expandStoryboard is not null || ZmanimSection.Visibility != Visibility.Visible || Surface.ActualHeight <= 0)
+            {
+                return;
+            }
+
+            double slack = Math.Max(0, Root.ActualHeight - Surface.Margin.Top - Surface.Margin.Bottom - Surface.ActualHeight);
+            double snapped = Math.Floor((ZmanimList.ActualHeight + slack) / ZmanRowHeight) * ZmanRowHeight;
+            if (snapped > 0 && snapped != ZmanimList.MaxHeight)
+            {
+                ZmanimList.MaxHeight = snapped;
+            }
         }
 
         private void RefreshDisplay()
         {
-            HebrewDateDisplay hebrewDisplay = HebrewDateFormatter.Format(_selectedDate);
             DateTime today = AppTimeService.Today();
-
-            string dayName = DayOfWeekNames[(int)_selectedDate.DayOfWeek];
-            string? parashaName = ParashaService.GetParashaName(_selectedDate);
-            DayHeaderText.Text = parashaName is null ? dayName : $"{dayName} · פרשת {parashaName}";
-
-            HebrewDateHeaderText.Text = hebrewDisplay.BottomLine;
-            GregorianDateHeaderText.Text = FormatGregorianLong(_selectedDate);
 
             string? holidayName = HolidayCalendar.GetDisplayText(_selectedDate, HolidayDisplayContext.Popup);
             HolidayHeaderText.Text = holidayName ?? string.Empty;
@@ -260,7 +640,7 @@ namespace HebrewTaskbarWidget
                 .Where(z => SettingsService.Current.IsZmanVisible(z.Key))
                 .ToList();
 
-            // הזמן "הקרוב" מסומן רק כשמוצג היום עצמו: הראשון ברשימה (הכרונולוגית) שעוד לא הגיע.
+            // הזמן הקרוב מסומן רק ביום הנוכחי: הראשון שעוד לא הגיע
             ZmanEntry? nextEntry = null;
             if (_selectedDate.Date == today)
             {
@@ -272,16 +652,13 @@ namespace HebrewTaskbarWidget
 
             TodayButton.Visibility = _selectedDate.Date != today ? Visibility.Visible : Visibility.Collapsed;
 
+            UpdateHeaderDate();
             HebrewDatePicker.ShowMonthContaining(_selectedDate);
         }
 
         /// <summary>"5 באוקטובר 2026".</summary>
         internal static string FormatGregorianLong(DateTime date) =>
             $"{date.Day} ב{CalendarMonthBuilder.GetGregorianMonthName(date.Month)} {date.Year.ToString(HebrewCulture)}";
-
-        private void PrevDayButton_Click(object sender, RoutedEventArgs e) => MoveToDate(_selectedDate.AddDays(-1));
-
-        private void NextDayButton_Click(object sender, RoutedEventArgs e) => MoveToDate(_selectedDate.AddDays(1));
 
         private void TodayButton_Click(object sender, RoutedEventArgs e) => MoveToDate(AppTimeService.Today());
 
@@ -296,23 +673,6 @@ namespace HebrewTaskbarWidget
             RefreshDisplay();
         }
 
-        private void DatePickerButton_Click(object sender, RoutedEventArgs e)
-        {
-            bool willShow = DatePickerHost.Visibility != Visibility.Visible;
-            SetDatePickerOpen(willShow);
-
-            if (willShow)
-            {
-                HebrewDatePicker.ShowMonthContaining(_selectedDate);
-            }
-        }
-
-        private void SetDatePickerOpen(bool open)
-        {
-            DatePickerHost.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-            DatePickerButton.IsChecked = open;
-        }
-
         private void HebrewDatePicker_DateSelected(object? sender, DateTime pickedDate)
         {
             if (pickedDate.Date != _selectedDate.Date)
@@ -320,38 +680,35 @@ namespace HebrewTaskbarWidget
                 _selectedDate = pickedDate.Date;
                 RefreshDisplay();
             }
-
-            SetDatePickerOpen(false);
         }
 
-        private void HebrewDatePicker_ModeChanged(object? sender, CalendarSystem mode)
+        private void Root_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
         {
-            AppSettings settings = SettingsService.Current;
-            settings.ZmanimPopupCalendarGregorian = mode == CalendarSystem.Gregorian;
-            SettingsService.Save(settings);
-        }
-
-        private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
-        {
-            if (e.Key == Key.Escape)
+            if (e.Key == VirtualKey.Escape)
             {
-                if (DatePickerHost.Visibility == Visibility.Visible)
-                {
-                    SetDatePickerOpen(false);
-                }
-                else
-                {
-                    Close();
-                }
+                CloseOnce();
 
                 e.Handled = true;
             }
         }
 
-        private void ZmanimPopup_Deactivated(object? sender, EventArgs e)
+        private void ZmanimPopup_Activated(object sender, WindowActivatedEventArgs args)
         {
             // התנהגות פופ-אפ רגילה: נסגר כשלוחצים במקום אחר
-            Close();
+            if (args.WindowActivationState == WindowActivationState.Deactivated)
+            {
+                CloseOnce();
+            }
         }
+
+        [LibraryImport("gdi32.dll")]
+        private static partial IntPtr CreateRectRgn(int left, int top, int right, int bottom);
+
+        [LibraryImport("gdi32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static partial bool DeleteObject(IntPtr handle);
+
+        [LibraryImport("user32.dll")]
+        private static partial int SetWindowRgn(IntPtr hwnd, IntPtr region, [MarshalAs(UnmanagedType.Bool)] bool redraw);
     }
 }

@@ -2,26 +2,15 @@ using System;
 
 namespace HebrewTaskbarWidget.Services
 {
-    /// <summary>
-    /// מחשב מיקום השמש (זריחה/שקיעה עבור זווית נתונה מתחת/מעל האופק) לפי אלגוריתם
-    /// השמש הסטנדרטי של NOAA (מבוסס על הנוסחאות של Jean Meeus) - אותה שיטת חישוב
-    /// שעליה מבוססים גם ספריית KosherJava וגם מחשבון השמש הרשמי של NOAA.
-    ///
-    /// כל הפונקציות כאן הן חישוב אסטרונומי טהור (מיקום השמש בזמן נתון), ללא תלות
-    /// בהלכה עצמה - השכבה ההלכתית (אלות השחר, נץ, שקיעה, צאת הכוכבים וכו') נמצאת
-    /// ב-ZmanimCalendar.cs.
-    /// </summary>
+    /// <summary>מיקום השמש לפי אלגוריתם NOAA (Meeus), כמו ב-KosherJava. חישוב אסטרונומי בלבד;
+    /// השכבה ההלכתית ב-ZmanimCalendar.cs.</summary>
     public static class AstronomicalCalculator
     {
         /// <summary>זווית "אופק גיאומטרי" - 90 מעלות בין נקודת הצפייה לשמש.</summary>
         public const double GeometricZenith = 90.0;
 
-        /// <summary>
-        /// השבירה האטמוספרית הממוצעת באופק (34 דקות קשת) ועוד חצי קוטר השמש
-        /// (16 דקות קשת) - 50 דקות קשת בסך הכל. כך מקובל ב-NOAA, ב-KosherJava
-        /// ובשני הלוחות (אור החיים ועתים לבינה): הזריחה/השקיעה הן הרגע שבו
-        /// השפה העליונה של השמש נראית באופק, כשמרכזה עוד 0.8333° מתחתיו.
-        /// </summary>
+        /// <summary>שבירה באופק (34') ועוד חצי קוטר השמש (16'), כמו ב-NOAA, KosherJava ושני הלוחות:
+        /// השפה העליונה נראית באופק כשהמרכז 0.8333° מתחתיו.</summary>
         public const double RefractionAndSemidiameterDegrees = 50.0 / 60.0;
 
         /// <summary>זנית הזריחה/השקיעה הנראות ברמת פני הים (90.8333°).</summary>
@@ -30,11 +19,8 @@ namespace HebrewTaskbarWidget.Services
         /// <summary>רדיוס כדור הארץ בקילומטרים, כמו ב-KosherJava (לחישוב שקיעת האופק מגובה).</summary>
         private const double EarthRadiusKm = 6356.9;
 
-        /// <summary>
-        /// שקיעת האופק (Dip) במעלות לצופה בגובה נתון - גיאומטרית, בלי שבירה
-        /// קרקעית: acos(R / (R + h)). זו הנוסחה של KosherJava, והיא משחזרת את
-        /// השקיעה "מהגובה" של לוח עתים לבינה בירושלים בדיוק של שניות.
-        /// </summary>
+        /// <summary>שקיעת האופק לגובה נתון, גיאומטרית: acos(R / (R + h)), כמו KosherJava.
+        /// משחזרת את השקיעה מהגובה של עתים לבינה בירושלים בדיוק של שניות.</summary>
         public static double GeometricHorizonDipDegrees(double elevationMeters)
         {
             if (elevationMeters <= 0)
@@ -45,20 +31,8 @@ namespace HebrewTaskbarWidget.Services
             return RadiansToDegrees(Math.Acos(EarthRadiusKm / (EarthRadiusKm + elevationMeters / 1000.0)));
         }
 
-        /// <summary>
-        /// מחשב את שעת החציה של השמש בזווית נתונה (זנית) ביום מסויים, עבור מיקום
-        /// גיאוגרפי נתון. מחזיר null אם השמש אינה חוצה את הזווית ביום זה (למשל
-        /// באזורים קוטביים בקיץ/חורף - לא רלוונטי לישראל אך נשמר לשלמות הפתרון).
-        ///
-        /// החישוב איטרטיבי: נטיית השמש ומשוואת הזמן מחושבות מחדש לרגע האירוע
-        /// עצמו (ולא לחצות), עד להתכנסות. כך הדיוק כשנייה-שתיים, במקום כחצי דקה.
-        /// </summary>
-        /// <param name="date">התאריך (משמש רק לצורך היום הקלנדרי, בשעון מקומי).</param>
-        /// <param name="latitude">קו רוחב במעלות (חיובי = צפון).</param>
-        /// <param name="longitude">קו אורך במעלות (חיובי = מזרח).</param>
-        /// <param name="zenithDegrees">זווית מרכז השמש מהזנית (90 = אופק גיאומטרי, ראו <see cref="SunriseZenith"/>).</param>
-        /// <param name="isSunrise">true לזריחה (חצי מזרחי), false לשקיעה (חצי מערבי).</param>
-        /// <param name="timeZone">אזור הזמן להצגת התוצאה.</param>
+        /// <summary>רגע חציית זווית הזנית; null אם השמש לא מגיעה אליה (אזורים קוטביים).
+        /// איטרטיבי: נטייה ומשוואת זמן לרגע האירוע עצמו, לדיוק של שניות במקום חצי דקה.</summary>
         public static DateTime? CalculateSunEvent(
             DateTime date,
             double latitude,
@@ -117,11 +91,7 @@ namespace HebrewTaskbarWidget.Services
             return ToLocal(date, utcMinutes, timeZone);
         }
 
-        /// <summary>
-        /// ממיר "דקות UTC מחצות של היום הקלנדרי" לשעון המקומי - לפי היסט אזור
-        /// הזמן ברגע עצמו (ולא בחצות), כך שגם ביום המעבר לשעון קיץ/חורף
-        /// התוצאה נכונה.
-        /// </summary>
+        /// <summary>לפי היסט אזור הזמן ברגע עצמו ולא בחצות, כדי שיום המעבר לשעון קיץ יהיה נכון.</summary>
         private static DateTime ToLocal(DateTime date, double utcMinutes, TimeZoneInfo timeZone)
         {
             DateTime utc = DateTime.SpecifyKind(date.Date, DateTimeKind.Utc).AddMinutes(utcMinutes);
@@ -225,12 +195,7 @@ namespace HebrewTaskbarWidget.Services
             return RadiansToDegrees(eTime) * 4.0; // דקות
         }
 
-        /// <summary>
-        /// גודל (ללא סימן) זווית השעה (Hour Angle) בה השמש חוצה את זווית הזנית
-        /// המבוקשת, במעלות - כלומר המרחק הזוויתי מצהרי החמה בשני הכיוונים
-        /// (זריחה וגם שקיעה נמצאים באותו מרחק, בכיוונים הפוכים). מחזיר NaN אם
-        /// הערך אינו בטווח המתמטי התקף (השמש לא מגיעה לזווית זו ביום/במיקום זה).
-        /// </summary>
+        /// <summary>זווית השעה (ללא סימן) שבה השמש חוצה את הזנית; NaN אם היא לא מגיעה אליה.</summary>
         private static double HourAngleMagnitudeDegrees(double latitude, double solarDecDegrees, double zenithDegrees)
         {
             double latRad = DegreesToRadians(latitude);

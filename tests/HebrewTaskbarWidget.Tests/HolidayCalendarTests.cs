@@ -167,7 +167,8 @@ public class HolidayCalendarTests
     public void MinhagDependentDays_FollowTheChosenMinhag()
     {
         var ashkenaz = new HolidayOptions(true, false, new HolidaySettings { ShowLeilSelichot = true, ShowBehab = true, ShowYomKippurKatan = true, Minhag = CommunityMinhag.Ashkenaz });
-        var sephardi = new HolidayOptions(true, false, new HolidaySettings { ShowLeilSelichot = true, ShowBehab = true, ShowYomKippurKatan = true, Minhag = CommunityMinhag.Sephardi });
+        // סליחות ומימונה כלולות במנהג עדות המזרח, גם כשליל סליחות כבוי
+        var sephardi = new HolidayOptions(true, false, new HolidaySettings { ShowLeilSelichot = false, ShowBehab = true, ShowYomKippurKatan = true, Minhag = CommunityMinhag.Sephardi });
 
         // ה'תשפ"ז: ב' באלול = 4.9.2027, ליל סליחות אשכנז = 25.9.2027, אסרו חג פסח = 29.4.2027.
         DateTime elul2 = new(2027, 9, 4);

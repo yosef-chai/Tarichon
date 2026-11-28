@@ -1,23 +1,25 @@
-using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.Globalization;
-using System.Reflection;
-using System.Threading;
-using System.Threading.Tasks;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Interop;
-using System.Windows.Media;
-using System.Windows.Threading;
 using HebrewTaskbarWidget.Interop;
 using HebrewTaskbarWidget.Models;
 using HebrewTaskbarWidget.Services;
+using Microsoft.UI;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Input;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Windows.Foundation;
+using Windows.Graphics;
+using Color = Windows.UI.Color;
 
 namespace HebrewTaskbarWidget
 {
-    public partial class MainWindow : Window
+    /// <summary>
+    /// הוידג'ט בשורת המשימות: חלון שקוף, בלי מסגרת, תמיד עליון ולא בשורת המשימות, בגודל התוכן,
+    /// ליד השעון. כל המיקומים כאן בפיקסלים פיזיים (מסך Win32); גדלי XAML ביחידות לוגיות (DIP).
+    /// </summary>
+    public sealed partial class MainWindow : Window
     {
         // תדירות בדיקת מיקום השעון מחדש (שורת המשימות עשויה לזוז/להשתנות בגודלה)
         private static readonly TimeSpan PositionPollInterval = TimeSpan.FromMilliseconds(500);
@@ -25,25 +27,31 @@ namespace HebrewTaskbarWidget
         // תדירות בדיקת שינוי בתוכן (יום/תאריך/פרשה/שעה לועזית) - פעם בשנייה
         private static readonly TimeSpan ContentPollInterval = TimeSpan.FromSeconds(1);
 
-        // מרחק מינימלי (בפיקסלים פיזיים) בין לחיצת עכבר לשחרורה כדי שהתנועה
-        // תיחשב "גרירה" ולא "קליק" - מונע פתיחה בטעות של חלונית הזמנים בעת
-        // רעידת יד קלה בזמן לחיצה רגילה.
+        // תנועה קטנה מזה בין לחיצה לשחרור נחשבת קליק ולא גרירה.
         private const int DragThresholdPhysicalPixels = 4;
 
-        // תדירות אילוץ חוזר של הסתרת שעון Windows (כאשר מופעל בהגדרות) - ראו
-        // הערה מפורטת ב-WindowsClockVisibilityService: Explorer עלול "להחזיר"
-        // את השעון לגלוי מיוזמתו (קריסה/הפעלה מחדש עצמית, שינוי DPI וכו'),
-        // ולכן צריך לאכוף את ההסתרה מעת לעת - בדיוק כמו אכיפת ה-Topmost.
+        // מצב השעון של Windows עלול להשתנות מבחוץ (Explorer, הגדרות Windows), ולכן נבדק שוב מדי פעם.
         private static readonly TimeSpan ClockVisibilityReassertInterval = TimeSpan.FromSeconds(1.5);
 
         private readonly DispatcherTimer _positionTimer;
         private readonly DispatcherTimer _contentTimer;
         private readonly DispatcherTimer _clockVisibilityTimer;
+        private readonly DispatcherTimer _updatePromptTimer;
 
         // שומר שהוידג'ט יישאר מעל שורת המשימות - ראו TaskbarZOrderGuard.
         private TaskbarZOrderGuard? _zOrderGuard;
 
-        private uint _taskbarCreatedMessage;
+        private readonly IntPtr _hwnd;
+
+        // Subclass לחלון, בשביל הודעת TaskbarCreated. שמירת הפניה ל-delegate: אחרת ה-GC יאסוף אותו.
+        private readonly NativeMethods.SubclassProc _subclassProc;
+        private readonly uint _taskbarCreatedMessage;
+
+        private bool _loaded;
+        private bool _closed;
+        private bool _shutdownStarted;
+        private double _lastRasterizationScale;
+
         private string _lastTopLine = string.Empty;
         private string _lastBottomLine = string.Empty;
         private string _lastGregorianTime = string.Empty;
@@ -62,27 +70,8 @@ namespace HebrewTaskbarWidget
         private HolidayPanelPosition? _lastHolidayPanelSide;
         private string? _lastHolidayName;
 
-        // --- הגנה עיקרית: אם "מסך-על" של ה-Shell פתוח, לא סומכים על מדידה חדשה ---
-        //
-        // גילינו (ותודה על התיאור המדוייק שהוביל לכך) שהבעיה האמיתית היא
-        // שהוידג'ט "קופץ" למקום גבוה יותר על המסך בדיוק כשתפריט ההתחל
-        // פתוח - לא בעיית Topmost/סדר-שכבות. הניסיון הראשון לתקן זאת
-        // (אימות מלבן הכפתור מול מלבן שורת המשימות - ראו TaskbarClockLocator)
-        // לא עזר בפועל: גם המדידה ה"אמינה" (GetWindowRect על חלון Win32
-        // אמיתי, לא רק UI Automation) עלולה עצמה לדווח על מיקום שונה
-        // באופן שנשאר עקבי מול עצמו לאורך כל הזמן שהתפריט פתוח - לא רק
-        // פריים חולף בודד. גם ניסיון שני (החלת קפיצה רק אם היא חוזרת פעמיים
-        // ברציפות, ראו למטה) לא הספיק: תפריט ההתחל נשאר פתוח הרבה יותר
-        // מסבב הבדיקה האחד (חצי שנייה) שנדרש כדי ש"קפיצה" תאושר, כך שהיא
-        // בכל זאת מתקבלת אחרי שנייה אחת ונשארת עד שהתפריט נסגר.
-        //
-        // הפתרון האמיתי: לזהות **ישירות** מתי תפריט ההתחל (או מסך-על דומה
-        // של ה-Shell - חיפוש, Widgets וכו') פתוח, ובזמן הזה פשוט **לא**
-        // לעדכן מיקום בכלל - להישאר במקום היציב האחרון עד שהוא נסגר, בלי
-        // תלות בגודל/חזרתיות של הקפיצה. הזיהוי: מסכי-העל האלה תמיד "גונבים"
-        // את החלון הקדמי (Foreground) של המערכת בזמן שהם פתוחים, ורצים
-        // בתהליכים ידועים ומתועדים (StartMenuExperienceHost.exe וכו') -
-        // ראו IsShellOverlayLikelyOpen.
+        // כשתפריט ההתחל/חיפוש/Widgets פתוח, מדידות שורת המשימות קופצות ונשארות שגויות עד שנסגר.
+        // לכן בזמן הזה לא מעדכנים מיקום בכלל (ראו IsShellOverlayLikelyOpen).
         private static readonly HashSet<string> ShellOverlayProcessNames = new(StringComparer.OrdinalIgnoreCase)
         {
             "StartMenuExperienceHost", // תפריט ההתחל (Windows 10 1809+ ו-Windows 11)
@@ -92,10 +81,7 @@ namespace HebrewTaskbarWidget
         };
 
         /// <summary>
-        /// true אם החלון הקדמי (Foreground) הנוכחי במערכת שייך לאחד מתהליכי
-        /// מסך-העל הידועים של ה-Shell (ראו ShellOverlayProcessNames) - כלומר
-        /// תפריט ההתחל/חיפוש/Widgets וכו' פתוח כרגע. ראו הערה מפורטת למעלה.
-        /// אם התהליך כבר נסגר בין השאילתות, מתייחסים לזה כ"לא פתוח".
+        /// true אם החלון הקדמי שייך לאחד מתהליכי מסך-העל של ה-Shell (התחל, חיפוש, Widgets).
         /// </summary>
         private static bool IsShellOverlayLikelyOpen()
         {
@@ -132,7 +118,7 @@ namespace HebrewTaskbarWidget
                 var path = new System.Text.StringBuilder(1024);
                 uint size = (uint)path.Capacity;
                 return NativeMethods.QueryFullProcessImageName(process, 0, path, ref size)
-                    ? System.IO.Path.GetFileNameWithoutExtension(path.ToString())
+                    ? Path.GetFileNameWithoutExtension(path.ToString())
                     : null;
             }
             finally
@@ -141,149 +127,185 @@ namespace HebrewTaskbarWidget
             }
         }
 
-        // --- הגנה משנית: "קפיצת מיקום" גדולה ופתאומית שלא נובעת ממסך-על ידוע ---
-        //
-        // ההגנה למעלה (IsShellOverlayLikelyOpen) לא מכסה הכל - למשל, חלונית
-        // הווליום או תצוגה-מוקטנת (thumbnail) של חלון בריחוף עכבר לא בהכרח
-        // "גונבות" חלון קדמי (הן עלולות להיות חלונות שלא-מפעילים, בדיוק כמו
-        // הוידג'ט שלנו). כרשת ביטחון נוספת: קפיצה גדולה ופתאומית (מעבר לסף)
-        // ביחס למיקום היציב האחרון שהוחל בפועל - לא מוחלת מיד, אלא רק אם
-        // אותה קפיצה בדיוק חוזרת שוב בבדיקה הבאה (חצי שנייה אח"כ), כדי לסנן
-        // פריימים חולפים בודדים בלי לעכב שינויי מיקום אמיתיים ביותר מסבב
-        // בדיקה אחד.
-        private double? _lastStableLeft;
-        private double? _lastStableTop;
-        private double? _pendingSuspiciousLeft;
-        private double? _pendingSuspiciousTop;
+        // רשת ביטחון נוספת: קפיצה גדולה ופתאומית מוחלת רק אם חזרה זהה בבדיקה הבאה (מסנן פריימים חולפים).
+        // הערכים בפיקסלים פיזיים; הספים ב-DIP ומוכפלים בקנה המידה.
+        private int? _lastStableLeft;
+        private int? _lastStableTop;
+        private int? _pendingSuspiciousLeft;
+        private int? _pendingSuspiciousTop;
         private const double SuspiciousPositionJumpThresholdDip = 80.0;
+        private const double SuspiciousPositionMatchToleranceDip = 2.0;
 
-        // --- מצב הגרירה החופשית (Ctrl + גרירת עכבר), ברמת Win32 גולמית ---
-        //
-        // הערה חשובה: החלון הזה משתמש ב-AllowsTransparency="True" (חלון
-        // שכבתי, WS_EX_LAYERED) יחד עם מודעות DPI מסוג PerMonitorV2
-        // (ב-app.manifest). לשילוב הזה יש באג ידוע ב-WPF שבו ה-Hit Testing
-        // הפנימי לאירועי עכבר על אלמנטים מחושב בקנה-מידה שגוי - זו הסיבה
-        // המדוייקת לכך שלחיצות והגרירה עבדו רק באיזור קטן/כלל לא עבדו.
-        // הפתרון: מטפלים בהודעות העכבר הגולמיות (WM_LBUTTONDOWN/UP,
-        // WM_MOUSEMOVE, WM_RBUTTONDOWN) ישירות ב-WndProc, בפיקסלים פיזיים -
-        // אלה מגיעות תמיד עבור כל שטח חלון הלקוח, ללא תלות בבאג הנ"ל.
+        // --- מצב הגרירה החופשית (Ctrl + גרירת עכבר) ---
+        // נמדד במיקום הסמן על המסך (GetCursorPos, פיקסלים פיזיים), לא ביחס לחלון שזז תוך כדי.
         private bool _isCtrlDragging;
         private bool _dragMoved;
         private bool _leftButtonDownPending;
         private NativeMethods.POINT _dragStartScreenPhysical;
-        private int _dragStartWindowLeftPhysical;
-        private int _dragStartWindowTopPhysical;
-        private IntPtr _hwnd;
+        private PointInt32 _dragStartWindowPhysical;
 
         // חלונית זמני היום (חלק 2) - נוצרת לפי דרישה בלחיצה, ומתבטלת כשנסגרת
         private ZmanimPopup? _zmanimPopup;
 
         /// <summary>
-        /// האם לוח הזמנים, אם היה נפתח ממורכז מעל הוידג'ט *כרגע*, היה נחתך
-        /// בקצה מסך ימין/שמאל (לפי רוחבו הטיפוסי המוערך - לא רק אם הוידג'ט
-        /// עצמו ממש צמוד לקצה) - מתעדכן בכל UpdatePosition, ולא בזמן פתיחת
-        /// לוח הזמנים עצמו - ראו הערה מפורטת שם. null = לא צפוי חיתוך בשום
-        /// קצה (הרגיל). נצרך רק כאשר AppSettings.ZmanimPopupAlignment == Auto.
+        /// האם לוח זמנים ממורכז מעל הוידג'ט היה נחתך בקצה המסך (null = לא). מחושב מראש ב-UpdatePosition,
+        /// כדי שהלוח לא ייפתח ממורכז ואז יקפוץ. נצרך רק ב-ZmanimPopupAlignment.Auto.
         /// </summary>
         private WidgetAttachSide? _cachedEdgeSnapAlignment;
         private SettingsWindow? _settingsWindow;
+        private GlobalClickWatcher? _widgetMenuClickWatcher;
 
         public MainWindow()
         {
             InitializeComponent();
 
+            _hwnd = WindowHelper.GetHwnd(this);
+            WindowHelper.ConfigureFloating(this, transparent: true, topmost: true, noActivate: true);
+            WindowHelper.SetAppIcon(this);
+
             ApplyPlatformAppropriateFont();
 
-            _positionTimer = new DispatcherTimer(DispatcherPriority.Background)
-            {
-                Interval = PositionPollInterval,
-            };
+            _positionTimer = new DispatcherTimer { Interval = PositionPollInterval };
             _positionTimer.Tick += (_, _) => UpdatePosition();
 
-            // 5 דקות אחרי עליית התוכנה (בין אם נפתחה ידנית ובין אם עלתה
-            // אוטומטית עם Windows) - בודקים (שוב, בשקט) אם יש עדכון זמין,
-            // ואם כן שואלים את המשתמש במפורש אם לעדכן (בדיוק כמו ההודעה
-            // של אישור הפעלה מחדש של Explorer) - גם אם לא נכנסו בכלל
-            // ללשונית "כללי". פועם רק פעם אחת (לא טיימר חוזר).
-            var updatePromptTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(5) };
-            updatePromptTimer.Tick += async (_, _) =>
+            // 5 דקות אחרי העלייה בודקים בשקט אם יש עדכון, ואם כן שואלים את המשתמש. פעם אחת בלבד.
+            _updatePromptTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(5) };
+            _updatePromptTimer.Tick += async (_, _) =>
             {
-                updatePromptTimer.Stop();
-                await PromptForUpdateIfAvailableAsync();
-            };
-            updatePromptTimer.Start();
-
-            // כשתפריט ההקשר פתוח, לא מעלים את הוידג'ט מעל שורת המשימות - התפריט
-            // (שאינו Topmost בעצמו) היה "נבלע" מתחת לוידג'ט.
-            if (WidgetBackground.ContextMenu is { } contextMenu)
-            {
-                contextMenu.Opened += (_, _) => SetZOrderGuardPaused(true);
-                contextMenu.Closed += (_, _) => SetZOrderGuardPaused(false);
-            }
-
-            _contentTimer = new DispatcherTimer(DispatcherPriority.Background)
-            {
-                Interval = ContentPollInterval,
-            };
-            _contentTimer.Tick += (_, _) => UpdateContent();
-
-            _clockVisibilityTimer = new DispatcherTimer(DispatcherPriority.Background)
-            {
-                Interval = ClockVisibilityReassertInterval,
-            };
-            _clockVisibilityTimer.Tick += (_, _) =>
-            {
-                if (SettingsService.Current.HideWindowsClock)
+                _updatePromptTimer.Stop();
+                try
                 {
-                    WindowsClockVisibilityService.ApplyLiveVisibility(true);
+                    await PromptForUpdateIfAvailableAsync();
+                }
+                catch (Exception ex)
+                {
+                    ErrorLog.Write("UpdatePrompt", ex);
                 }
             };
+            _updatePromptTimer.Start();
 
-            SourceInitialized += MainWindow_SourceInitialized;
-            ContentRendered += MainWindow_ContentRendered;
+            _contentTimer = new DispatcherTimer { Interval = ContentPollInterval };
+            _contentTimer.Tick += (_, _) =>
+            {
+                UpdateContent();
+                ResizeToContent();
+            };
 
-            // כל שינוי בגודל בפועל של הוידג'ט (למשל אחרי שינוי גופן/טקסט) מפעיל
-            // מיד חישוב מיקום מחדש - כדי שגבולות החלון תמיד יתאימו בדיוק
-            // לתוכן המוצג בפועל.
-            SizeChanged += (_, _) => UpdatePosition();
+            _clockVisibilityTimer = new DispatcherTimer { Interval = ClockVisibilityReassertInterval };
+            _clockVisibilityTimer.Tick += (_, _) => ReassertClockVisibility();
+
+            // נרשמים להודעת המערכת שנשלחת מחדש בכל פעם ש-explorer.exe מתאתחל
+            // (קריסה/הפעלה מחדש), כדי למקם את הוידג'ט מחדש כשזה קורה.
+            _taskbarCreatedMessage = NativeMethods.RegisterWindowMessage("TaskbarCreated");
+            _subclassProc = WndProc;
+            NativeMethods.SetWindowSubclass(_hwnd, _subclassProc, UIntPtr.Zero, UIntPtr.Zero);
+
+            // לחיצות וגרירה: אירועי מצביע של XAML על הרקע שממלא את כל החלון. ב-WinUI הודעות
+            // העכבר מגיעות לחלון-בן פנימי של XAML ולא לחלון הראשי, כך ש-WndProc לא רואה אותן.
+            WidgetBackground.PointerPressed += WidgetBackground_PointerPressed;
+            WidgetBackground.PointerMoved += WidgetBackground_PointerMoved;
+            WidgetBackground.PointerReleased += WidgetBackground_PointerReleased;
+            WidgetBackground.PointerCaptureLost += (_, _) => EndCtrlDrag();
+            WidgetBackground.RightTapped += WidgetBackground_RightTapped;
+            WidgetBackground.Holding += (_, _) => _leftButtonDownPending = false;
+            WidgetBackground.Loaded += WidgetBackground_Loaded;
 
             // כשההגדרות משתנות (למשל בפאנל ההגדרות) - נעדכן מיד גופן, צבע,
             // שורות מוצגות, שעון לועזי ומיקום, בלי צורך בהפעלה מחדש.
-            SettingsService.SettingsChanged += (_, _) => Dispatcher.Invoke(() =>
-            {
-                ApplyPlatformAppropriateFont();
-                ApplyLineVisibilityAndOrder();
-                _lastIsLightTheme = null;
-                _lastUseCustomBackground = null;
-                _lastShowGregorianClock = null;
-                _lastShowHolidayPanel = null;
-                UpdateContent();
-                ApplyBackground();
-                UpdatePosition();
-                WindowsClockVisibilityService.ApplyLiveVisibility(SettingsService.Current.HideWindowsClock);
-            });
+            SettingsService.SettingsChanged += SettingsService_SettingsChanged;
 
-            // מאזינים לאיתותים בין-תהליכיים מתהליכים אחרים (בפרט: כלי הגישה
-            // העצמאי לפאנל ההגדרות, HebrewTaskbarWidgetSettings.exe - קובץ
-            // הרצה נפרד לגמרי, גם אם מקומפל מאותה תיקיית קוד מקור) - כדי
-            // שהגדרות שנשמרו משם, או בקשת יציאה משם, ייכנסו לתוקף מיד גם
-            // בוידג'ט הראשי הרץ ברקע, בלי צורך בהפעלה מחדש שלו. ה-callbacks
-            // עצמם רצים על תהליכון הרקע של המאזין, ולכן עוברים ל-
-            // Dispatcher.Invoke כדי לגעת בבטחה ברכיבי ה-UI/במצב החלון.
+            // איתותים מתהליך ההגדרות הנפרד (שמירה, יציאה). ה-callbacks רצים ברקע, ולכן עוברים לתהליכון הממשק.
             CrossProcessSignal.StartListening(
-                onSettingsChanged: () => Dispatcher.Invoke(SettingsService.ReloadFromDisk),
-                onExitRequested: () => Dispatcher.Invoke(ShutDownCompletely));
+                onSettingsChanged: () => RunOnUi(SettingsService.ReloadFromDisk),
+                onExitRequested: () => RunOnUi(ShutDownCompletely));
+
+            // הטקסט של הוידג'ט צבוע במפורש לפי שורת המשימות, כך שהערכה משפיעה רק על התפריט
+            AppTheme.Attach(this);
+            AppTheme.Changed += ApplyContextMenuTheme;
+            Closed += MainWindow_Closed;
+        }
+
+        /// <summary>מציג את הוידג'ט בלי להפעיל אותו. הגודל והמיקום נקבעים מיד כשהתוכן נטען.</summary>
+        public void Show()
+        {
+            // גודל זעיר עד המדידה הראשונה, כדי שלא יופיע לרגע חלון ריק בגודל ברירת המחדל
+            AppWindow.ResizeClient(new SizeInt32(1, 1));
+            WindowHelper.ShowWithoutActivating(this);
+        }
+
+        /// <summary>מריץ על תהליכון הממשק: מיד אם כבר עליו, אחרת בתור. אחרי סגירת החלון לא מריץ.</summary>
+        private void RunOnUi(DispatcherQueueHandler action)
+        {
+            if (_closed)
+            {
+                return;
+            }
+
+            if (DispatcherQueue.HasThreadAccess)
+            {
+                action();
+                return;
+            }
+
+            // false = התור כבר נסגר (התוכנה בדרך החוצה), ואין מה לעדכן
+            _ = DispatcherQueue.TryEnqueue(() =>
+            {
+                if (!_closed)
+                {
+                    action();
+                }
+            });
+        }
+
+        private void SettingsService_SettingsChanged(object? sender, EventArgs e) => RunOnUi(() =>
+        {
+            ApplyPlatformAppropriateFont();
+            ApplyLineVisibilityAndOrder();
+            _lastIsLightTheme = null;
+            _lastUseCustomBackground = null;
+            _lastShowGregorianClock = null;
+            _lastShowHolidayPanel = null;
+            UpdateContent();
+            ApplyBackground();
+            ResizeToContent();
+            UpdatePosition();
+            ApplyClockVisibility();
+        });
+
+        /// <summary>השעון של Windows מוסתר רק כשהוידג'ט באמת מחליף אותו. בשורת משימות אנכית הוידג'ט לא מתאים.</summary>
+        private void ApplyClockVisibility()
+        {
+            // אין שורת משימות (Explorer עולה מחדש): הטיימר ינסה שוב
+            if (_closed || _shutdownStarted || !_loaded || !TaskbarClockLocator.TryGetTaskbarRect(out _))
+            {
+                return;
+            }
+
+            AppSettings settings = SettingsService.Current;
+            WindowsClockVisibilityService.Apply(
+                settings.HideWindowsClock && settings.ShowWidget &&
+                _lastStableLeft.HasValue && !TaskbarClockLocator.IsTaskbarVertical());
+        }
+
+        /// <summary>מי שהדליק את השעון בהגדרות Windows רוצה אותו: ההחלפה נכבית במקום להסתיר שוב.</summary>
+        private void ReassertClockVisibility()
+        {
+            AppSettings settings = SettingsService.Current;
+            if (!_closed && !_shutdownStarted && settings.HideWindowsClock && WindowsClockVisibilityService.IsReenabledExternally())
+            {
+                settings.HideWindowsClock = false;
+                SettingsService.Save(settings);
+                return;
+            }
+
+            ApplyClockVisibility();
         }
 
         /// <summary>
-        /// נקרא פעם אחת, 5 דקות אחרי עליית התוכנה - בודק (בשקט) אם קיימת
-        /// גרסה חדשה, ואם כן שואל את המשתמש במפורש (אישור/ביטול) אם לעדכן
-        /// עכשיו - גם אם מעולם לא נכנס ללשונית "כללי". במקרה של אישור,
-        /// ההורדה עצמה רצה ללא פס התקדמות גלוי (אין חלון הגדרות פתוח בהכרח
-        /// כרגע כדי להציג אותו) - ההתקנה בפועל (יציאה + החלפת קבצים +
-        /// הפעלה מחדש) מתבצעת בדיוק כמו בכפתור "עדכן" בפאנל ההגדרות.
+        /// פעם אחת, 5 דקות אחרי העלייה: אם יש גרסה חדשה שואלים אם לעדכן, ואם כן מורידים ומתקינים
+        /// בדיוק כמו כפתור "עדכן" בהגדרות (בלי פס התקדמות).
         /// </summary>
-        private async Task PromptForUpdateIfAvailableAsync()
+        internal async Task PromptForUpdateIfAvailableAsync()
         {
             if (!SettingsService.Current.CheckForUpdates)
             {
@@ -291,18 +313,16 @@ namespace HebrewTaskbarWidget
             }
 
             UpdateInfo? info = await UpdateService.CheckForUpdateAsync();
-            if (info is null)
+            if (info is null || _closed)
             {
                 return;
             }
 
-            // לולאה: "מה חדש" מציג את חלונית השחרור ומחזיר לאותה שאלה שוב
-            // (במקום פשוט לסגור אותה) - כדי שהמשתמש עדיין יוכל לבחור לעדכן
-            // אחרי שקרא מה השתנה, לא רק לפני.
+            // "מה חדש" מציג את פרטי הגרסה וחוזר לאותה שאלה, כדי שאפשר יהיה לעדכן גם אחרי הקריאה.
             MessageBoxResult result;
             while (true)
             {
-                result = AppMessageBoxWindow.Show(
+                result = await AppMessageBoxWindow.ShowAsync(
                     $"נמצאה גרסה חדשה של תאריכון: {info.Version}. האם לעדכן עכשיו?",
                     "עדכון תוכנה זמין",
                     MessageBoxButton.YesNo,
@@ -310,15 +330,15 @@ namespace HebrewTaskbarWidget
                     this,
                     extraButtonText: "מה חדש");
 
-                if (result != MessageBoxResult.Cancel)
+                if (result != MessageBoxResult.Cancel || _closed)
                 {
                     break;
                 }
 
-                AboutDialogHelper.ShowWhatsNew(this);
+                await AboutDialogHelper.ShowWhatsNewAsync(this);
             }
 
-            if (result != MessageBoxResult.Yes)
+            if (result != MessageBoxResult.Yes || _closed)
             {
                 return;
             }
@@ -330,87 +350,187 @@ namespace HebrewTaskbarWidget
             }
         }
 
-        private void MainWindow_SourceInitialized(object? sender, EventArgs e)
+        private IntPtr WndProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam, UIntPtr id, UIntPtr refData)
         {
-            _hwnd = new WindowInteropHelper(this).Handle;
-
-            // הפיכת החלון לחלון-כלי: לא מופיע ב-Alt+Tab, לא בשורת המשימות, ולא
-            // "גונב" פוקוס מהיישום הפעיל כאשר לוחצים עליו.
-            int exStyle = NativeMethods.GetWindowLong(_hwnd, NativeMethods.GWL_EXSTYLE);
-            exStyle |= NativeMethods.WS_EX_TOOLWINDOW | NativeMethods.WS_EX_NOACTIVATE;
-            exStyle &= ~NativeMethods.WS_EX_APPWINDOW;
-            NativeMethods.SetWindowLong(_hwnd, NativeMethods.GWL_EXSTYLE, exStyle);
-
-            // נרשמים להודעת המערכת שנשלחת מחדש בכל פעם ש-explorer.exe מתאתחל
-            // (קריסה/הפעלה מחדש), כדי למקם את הוידג'ט מחדש כשזה קורה.
-            _taskbarCreatedMessage = NativeMethods.RegisterWindowMessage("TaskbarCreated");
-
-            HwndSource? source = HwndSource.FromHwnd(_hwnd);
-            source?.AddHook(WndProc);
-        }
-
-        private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
-        {
-            if (_taskbarCreatedMessage != 0 && msg == _taskbarCreatedMessage)
+            if (_taskbarCreatedMessage != 0 && msg == _taskbarCreatedMessage && !_closed)
             {
                 UpdatePosition();
                 _zOrderGuard?.OnTaskbarRecreated();
-                return IntPtr.Zero;
+                ApplyClockVisibility();
             }
 
-            switch (msg)
+            // כיבוי או יציאה מהחשבון: התהליך נהרג בלי יציאה מסודרת
+            if (msg == NativeMethods.WM_ENDSESSION && wParam != IntPtr.Zero)
             {
-                case NativeMethods.WM_LBUTTONDOWN:
-                    OnRawLeftButtonDown(hwnd, lParam);
-                    handled = true;
-                    break;
-
-                case NativeMethods.WM_MOUSEMOVE:
-                    OnRawMouseMove(hwnd, lParam);
-                    break;
-
-                case NativeMethods.WM_LBUTTONUP:
-                    OnRawLeftButtonUp();
-                    handled = true;
-                    break;
-
-                case NativeMethods.WM_RBUTTONDOWN:
-                    OnRawRightButtonDown(hwnd, lParam);
-                    handled = true;
-                    break;
+                _clockVisibilityTimer.Stop();
+                WindowsClockVisibilityService.RestoreNow();
             }
 
-            return IntPtr.Zero;
+            return NativeMethods.DefSubclassProc(hwnd, msg, wParam, lParam);
         }
 
-        private static NativeMethods.POINT GetScreenPointFromLParam(IntPtr hwnd, IntPtr lParam)
+        private void WidgetBackground_Loaded(object sender, RoutedEventArgs e)
         {
-            long raw = lParam.ToInt64();
-            int x = unchecked((short)(raw & 0xFFFF));
-            int y = unchecked((short)((raw >> 16) & 0xFFFF));
+            if (_loaded || _closed)
+            {
+                return;
+            }
 
-            var point = new NativeMethods.POINT { X = x, Y = y };
-            NativeMethods.ClientToScreen(hwnd, ref point);
-            return point;
+            _loaded = true;
+
+            // מעבר למסך עם DPI אחר / שינוי קנה מידה: מודדים מחדש ומתאימים את גודל החלון
+            if (WidgetBackground.XamlRoot is { } xamlRoot)
+            {
+                _lastRasterizationScale = xamlRoot.RasterizationScale;
+                xamlRoot.Changed += XamlRoot_Changed;
+            }
+
+            ApplyLineVisibilityAndOrder();
+            UpdateContent();
+            ApplyBackground();
+            ResizeToContent();
+            UpdatePosition();
+
+            _positionTimer.Start();
+            _contentTimer.Start();
+            _clockVisibilityTimer.Start();
+
+            _zOrderGuard ??= new TaskbarZOrderGuard(_hwnd, DispatcherQueue);
+            _zOrderGuard.Start();
+
+            // גרסאות קודמות כתבו HideClock גם ב-Windows 11, שבו המתג המובנה מחליף אותו
+            if (SettingsService.Current.HideWindowsClock && WindowsClockVisibilityService.GetMode() == WindowsClockMode.Native)
+            {
+                WindowsClockVisibilityService.SetPolicyValue(false);
+            }
+
+            // מיד, בלי להמתין לטיק הראשון של הטיימר
+            ApplyClockVisibility();
+
+            _ = ConfirmExplorerRestartOnStartupAsync();
         }
 
-        private void OnRawLeftButtonDown(IntPtr hwnd, IntPtr lParam)
+        private void XamlRoot_Changed(XamlRoot sender, XamlRootChangedEventArgs args)
         {
-            if (Keyboard.Modifiers == ModifierKeys.Control && !SettingsService.Current.LockWidgetPosition)
+            if (_closed || sender.RasterizationScale == _lastRasterizationScale)
+            {
+                return;
+            }
+
+            _lastRasterizationScale = sender.RasterizationScale;
+            ResizeToContent();
+            UpdatePosition();
+        }
+
+        /// <summary>
+        /// הסתרה + צמצום הרווח דורשים הפעלה מחדש של Explorer גם בעלייה (אוטומטית או באישור, לפי ההגדרה).
+        /// לא בעלייה עם Windows, ולא אם Explorer כבר עלה מחדש מאז הפעם הקודמת.
+        /// </summary>
+        private async Task ConfirmExplorerRestartOnStartupAsync()
+        {
+            try
+            {
+                AppSettings settings = SettingsService.Current;
+                if (!settings.HideWindowsClock || !settings.HideWindowsClockReduceGap ||
+                    WindowsClockVisibilityService.GetMode() != WindowsClockMode.Legacy ||
+                    StartupService.IsAutoStartLaunch() || !WindowsClockVisibilityService.NeedsExplorerRestart())
+                {
+                    return;
+                }
+
+                switch (settings.ExplorerAutoLaunchMode)
+                {
+                    case ExplorerAutoLaunchMode.Automatic:
+                        WindowsClockVisibilityService.ApplyFullEffectWithRestart(true);
+                        break;
+
+                    case ExplorerAutoLaunchMode.Never:
+                        // לא מפעילים ולא שואלים; אפשר להפעיל ידנית מכפתור "הפעל" בהגדרות.
+                        break;
+
+                    case ExplorerAutoLaunchMode.AskEachTime:
+                    default:
+                        MessageBoxResult confirm = await AppMessageBoxWindow.ShowAsync(
+                            "כדי לצמצם גם את הרווח הריק שנשאר אחרי הסתרת התאריך/שעה המקורית, יש להפעיל מחדש את Explorer (שולחן העבודה ושורת המשימות ייעלמו וייטענו מחדש לרגע). להמשיך?",
+                            "אישור הפעלה מחדש של Explorer",
+                            MessageBoxButton.YesNo,
+                            MessageBoxImage.Question,
+                            this);
+
+                        if (confirm == MessageBoxResult.Yes && !_closed)
+                        {
+                            WindowsClockVisibilityService.ApplyFullEffectWithRestart(true);
+                        }
+                        break;
+                }
+            }
+            catch (Exception ex)
+            {
+                ErrorLog.Write("ExplorerRestartPrompt", ex);
+            }
+        }
+
+        /// <summary>מודד את התוכן ומתאים אליו את גודל החלון (כמו SizeToContent ב-WPF), ואז ממקם מחדש.</summary>
+        private void ResizeToContent()
+        {
+            if (_closed)
+            {
+                return;
+            }
+
+            Size desired = WindowHelper.MeasureContent(this);
+            if (desired.Width <= 0 || desired.Height <= 0)
+            {
+                return;
+            }
+
+            double scale = WindowHelper.GetScale(this);
+            int width = Math.Max(1, (int)Math.Ceiling(desired.Width * scale));
+            int height = Math.Max(1, (int)Math.Ceiling(desired.Height * scale));
+            SizeInt32 current = AppWindow.ClientSize;
+            if (current.Width == width && current.Height == height)
+            {
+                return;
+            }
+
+            WindowHelper.ResizeClientDip(this, desired.Width, desired.Height);
+
+            // כל שינוי בגודל בפועל (למשל אחרי שינוי גופן/טקסט) מחייב חישוב מיקום מחדש
+            UpdatePosition();
+        }
+
+        private static bool IsOnlyCtrlDown() =>
+            NativeMethods.GetKeyState(NativeMethods.VK_CONTROL) < 0 &&
+            NativeMethods.GetKeyState(NativeMethods.VK_SHIFT) >= 0 &&
+            NativeMethods.GetKeyState(NativeMethods.VK_MENU) >= 0;
+
+        private void WidgetBackground_PointerPressed(object sender, PointerRoutedEventArgs e)
+        {
+            PointerPointProperties props = e.GetCurrentPoint(WidgetBackground).Properties;
+
+            if (props.IsRightButtonPressed)
+            {
+                // לחיצה ימנית מבטלת קליק/גרירה שמאלית שבאמצע. התפריט נפתח בשחרור (RightTapped).
+                EndCtrlDrag();
+                _leftButtonDownPending = false;
+                return;
+            }
+
+            if (!props.IsLeftButtonPressed)
+            {
+                return;
+            }
+
+            e.Handled = true;
+
+            if (IsOnlyCtrlDown() && !SettingsService.Current.LockWidgetPosition)
             {
                 _isCtrlDragging = true;
                 _dragMoved = false;
                 _leftButtonDownPending = false;
-
-                _dragStartScreenPhysical = GetScreenPointFromLParam(hwnd, lParam);
-
-                if (NativeMethods.GetWindowRect(hwnd, out RECT currentRect))
-                {
-                    _dragStartWindowLeftPhysical = currentRect.Left;
-                    _dragStartWindowTopPhysical = currentRect.Top;
-                }
-
-                NativeMethods.SetCapture(hwnd);
+                NativeMethods.GetCursorPos(out _dragStartScreenPhysical);
+                _dragStartWindowPhysical = AppWindow.Position;
+                WidgetBackground.CapturePointer(e.Pointer);
             }
             else
             {
@@ -418,14 +538,14 @@ namespace HebrewTaskbarWidget
             }
         }
 
-        private void OnRawMouseMove(IntPtr hwnd, IntPtr lParam)
+        private void WidgetBackground_PointerMoved(object sender, PointerRoutedEventArgs e)
         {
             if (!_isCtrlDragging)
             {
                 return;
             }
 
-            NativeMethods.POINT current = GetScreenPointFromLParam(hwnd, lParam);
+            NativeMethods.GetCursorPos(out NativeMethods.POINT current);
             int deltaX = current.X - _dragStartScreenPhysical.X;
             int deltaY = current.Y - _dragStartScreenPhysical.Y;
 
@@ -436,40 +556,23 @@ namespace HebrewTaskbarWidget
 
             if (_dragMoved)
             {
-                int newLeft = _dragStartWindowLeftPhysical + deltaX;
-                int newTop = _dragStartWindowTopPhysical + deltaY;
-
-                NativeMethods.SetWindowPos(
-                    hwnd,
-                    IntPtr.Zero,
-                    newLeft,
-                    newTop,
-                    0,
-                    0,
-                    NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE);
+                MoveWindowPhysical(_dragStartWindowPhysical.X + deltaX, _dragStartWindowPhysical.Y + deltaY);
             }
         }
 
-        private void OnRawLeftButtonUp()
+        private void WidgetBackground_PointerReleased(object sender, PointerRoutedEventArgs e)
         {
+            if (e.GetCurrentPoint(WidgetBackground).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonReleased)
+            {
+                return;
+            }
+
+            e.Handled = true;
+
             if (_isCtrlDragging)
             {
-                _isCtrlDragging = false;
-                NativeMethods.ReleaseCapture();
-
-                if (_dragMoved)
-                {
-                    // שומרים את המיקום החדש כ"מיקום חופשי" - מכאן והלאה הוידג'ט
-                    // לא יחושב יותר אוטומטית ביחס לשעון, אלא יישאר במקום שנבחר
-                    // (ורק יהודק לגבולות המסך אם המסך/הרזולוציה משתנים).
-                    AppSettings settings = SettingsService.Current;
-                    settings.PositionMode = WidgetPositionMode.FreeDrag;
-                    settings.FreeDragLeft = Left;
-                    settings.FreeDragTop = Top;
-                    SettingsService.Save(settings);
-                }
-
-                _dragMoved = false;
+                EndCtrlDrag();
+                WidgetBackground.ReleasePointerCapture(e.Pointer);
                 return;
             }
 
@@ -481,50 +584,92 @@ namespace HebrewTaskbarWidget
         }
 
         /// <summary>
-        /// לחיצה ימנית על הוידג'ט: שני חלקי התאריך (העברי והלועזי) הם בפועל
-        /// וידג'ט אחד ארוך, אך מגיבים אחרת ללחיצה ימנית - לחיצה ימנית על
-        /// החלק העברי (או בכל מקום אחר בוידג'ט, אם השעון הלועזי כבוי) פותחת
-        /// את תפריט ההקשר הרגיל של האפליקציה (כמו קודם); לחיצה ימנית על חלק
-        /// השעון/תאריך הלועזי המשולב (אם מוצג) מועברת ישירות לחלון שעון
-        /// המערכת האמיתי של Windows, כך שהתפריט/החלונית שהוא עצמו פותח
-        /// בלחיצה ימנית (הזהה למה שהיה נפתח בלחיצה ימנית על השעון האמיתי
-        /// בשורת המשימות) ייפתחו - ולא תפריט ההקשר של האפליקציה שלנו.
+        /// מסיים גרירת Ctrl. אם הוידג'ט זז, נשמר כ"מיקום חופשי" (ב-DIP של שורת המשימות)
+        /// ומכאן לא מחושב עוד ביחס לשעון.
         /// </summary>
-        private void OnRawRightButtonDown(IntPtr hwnd, IntPtr lParam)
+        private void EndCtrlDrag()
         {
+            if (!_isCtrlDragging)
+            {
+                return;
+            }
+
+            _isCtrlDragging = false;
+
+            if (_dragMoved)
+            {
+                double dpiScale = GetTaskbarDpiScale();
+                PointInt32 position = AppWindow.Position;
+                AppSettings settings = SettingsService.Current;
+                settings.PositionMode = WidgetPositionMode.FreeDrag;
+                settings.FreeDragLeft = position.X / dpiScale;
+                settings.FreeDragTop = position.Y / dpiScale;
+                SettingsService.Save(settings);
+            }
+
+            _dragMoved = false;
+        }
+
+        /// <summary>
+        /// לחיצה ימנית על השעון הלועזי מועברת לשעון של Windows (התפריט/החלונית שלו נפתחים);
+        /// בכל מקום אחר נפתח תפריט ההקשר שלנו.
+        /// </summary>
+        private void WidgetBackground_RightTapped(object sender, RightTappedRoutedEventArgs e)
+        {
+            e.Handled = true;
             _isCtrlDragging = false;
             _leftButtonDownPending = false;
 
-            if (TryGetGregorianClockForwardTarget(hwnd, lParam, out IntPtr clockWnd, out RECT clockScreenRect))
+            Point point = e.GetPosition(WidgetBackground);
+
+            if (TryGetGregorianClockForwardTarget(point, out IntPtr clockWnd, out RECT clockScreenRect))
             {
                 ForwardRightClickToWindowsClock(clockWnd, clockScreenRect);
                 return;
             }
 
-            if (WidgetBackground.ContextMenu is { } menu)
-            {
-                ApplyContextMenuTheme(menu);
-                menu.IsOpen = true;
-            }
+            ApplyContextMenuTheme();
+            WidgetContextMenu.ShowAt(WidgetBackground, new FlyoutShowOptions { Position = point });
         }
 
-        /// <summary>צובע את תפריט ההקשר בפלטה המשותפת, לפי העדפת בהיר/כהה של לוח הזמנים.</summary>
-        private static void ApplyContextMenuTheme(ContextMenu menu)
+        /// <summary>צובע את תפריט ההקשר לפי מצב בהיר/כהה של Windows.</summary>
+        private void ApplyContextMenuTheme()
         {
-            AppTheme.Apply(menu.Resources, SettingsService.Current.ZmanimPopupDarkMode);
+            WidgetContextMenu.MenuFlyoutPresenterStyle = BuildMenuPresenterStyle(AppTheme.IsDark);
         }
 
         /// <summary>
-        /// בודקת אם נקודת הלחיצה נמצאת בתוך חלק השעון/תאריך הלועזי המשולב
-        /// (GregorianClockPanel) - ואם כן, מאתרת את חלון שעון המערכת האמיתי
-        /// של Windows ומחזירה את מלבנו (בפיקסלים פיזיים, קואורדינטות מסך).
-        ///
-        /// משתמשת ב-VisualTreeHelper.HitTest (מנוע הבדיקה המובנה של WPF)
-        /// במקום חישוב ידני של טרנספורמציות/גבולות - כדי שהזיהוי יהיה מדוייק
-        /// תמיד, ללא קשר למיקום המדוייק של GregorianClockPanel בתוך הוידג'ט
-        /// (למשל אחרי הוספת חלק "חג ומועד" שיכול לשבת בכל צד).
+        /// סגנון למארז התפריט: בהיר/כהה ומימין לשמאל. תפריט שמצויר מחוץ לחלון לא תמיד יורש
+        /// את ערכת החלון, ולכן היא נקבעת על המארז עצמו.
         /// </summary>
-        private bool TryGetGregorianClockForwardTarget(IntPtr hwnd, IntPtr lParam, out IntPtr clockWnd, out RECT clockScreenRect)
+        internal static Style BuildMenuPresenterStyle(bool dark)
+        {
+            var style = new Style(typeof(MenuFlyoutPresenter));
+            style.Setters.Add(new Setter(FrameworkElement.RequestedThemeProperty, dark ? ElementTheme.Dark : ElementTheme.Light));
+            style.Setters.Add(new Setter(FrameworkElement.FlowDirectionProperty, FlowDirection.RightToLeft));
+            return style;
+        }
+
+        /// <summary>
+        /// כל החלונות העליונים של תהליכון הממשק (כולל חלון ה-Popup של התפריט): לחיצה בהם אינה
+        /// "לחיצה בחוץ" שסוגרת את התפריט.
+        /// </summary>
+        internal static IntPtr[] GetUiThreadWindows()
+        {
+            var handles = new List<IntPtr>();
+            NativeMethods.EnumThreadWindows(NativeMethods.GetCurrentThreadId(), (hwnd, _) =>
+            {
+                handles.Add(hwnd);
+                return true;
+            }, IntPtr.Zero);
+            return handles.ToArray();
+        }
+
+        /// <summary>
+        /// אם הנקודה (יחסית ל-WidgetBackground) על השעון הלועזי, מחזירה את חלון השעון של Windows
+        /// ואת המלבן שלו (פיקסלים פיזיים).
+        /// </summary>
+        private bool TryGetGregorianClockForwardTarget(Point point, out IntPtr clockWnd, out RECT clockScreenRect)
         {
             clockWnd = IntPtr.Zero;
             clockScreenRect = default;
@@ -534,16 +679,13 @@ namespace HebrewTaskbarWidget
                 return false;
             }
 
-            // בדיקת בטיחות מפורשת: לחיצה על החלק העברי (WidgetLinesPanel) לעולם
-            // לא תעביר ללוח השנה של Windows, ללא קשר לתוצאה של הבדיקה הבאה -
-            // מבטיח שהשניים לא "יתחלפו" גם אם יש חפיפה כלשהי בין תחומי
-            // הבדיקה של שני האלמנטים (התנהגות שדווחה בעבר).
-            if (IsPointOverElement(hwnd, lParam, WidgetLinesPanel))
+            // לחיצה על החלק העברי לעולם לא מועברת ל-Windows, גם אם יש חפיפה בין הגבולות.
+            if (IsPointOverElement(point, WidgetLinesPanel))
             {
                 return false;
             }
 
-            if (!IsPointOverElement(hwnd, lParam, GregorianClockPanel))
+            if (!IsPointOverElement(point, GregorianClockPanel))
             {
                 return false;
             }
@@ -558,13 +700,8 @@ namespace HebrewTaskbarWidget
                 return false;
             }
 
-            // הגנה: אם ההסתרה + צמצום הרווח פעילים, ל-Explorer כבר אין בכלל
-            // שטח שמור לשעון (המלבן שלו הפך מנוון - כמעט/בדיוק 0 על 0, או
-            // ממוקם ב-(0,0)) - אם ננסה בכל זאת ללחוץ שם, נלחץ בפועל על מה
-            // שתופס עכשיו את אותו מיקום פיזי במגש (למשל מחליף שפה) - תקלה
-            // שדווחה בפועל. לכן, במקרה כזה, מתייחסים לזיהוי כאילו נכשל -
-            // הקוראים (לחיצה ימנית/שמאלית) כבר יודעים ליפול חזרה בבטחה
-            // (לחיצה ימנית: תפריט ההקשר שלנו; שמאלית: לוח הזמנים שלנו).
+            // כשההסתרה + צמצום הרווח פעילים, למלבן השעון אין שטח, ולחיצה שם הייתה פוגעת בסמל אחר במגש.
+            // במקרה כזה נופלים לתפריט שלנו.
             if (rect.Width <= 1 || rect.Height <= 1)
             {
                 return false;
@@ -576,62 +713,31 @@ namespace HebrewTaskbarWidget
         }
 
         /// <summary>
-        /// בודקת (בעזרת VisualTreeHelper.HitTest של WPF עצמו - לא חישוב ידני)
-        /// אם נקודת לחיצה נתונה (lParam, בפיקסלים פיזיים יחסית לחלון) נופלת
-        /// בתוך אלמנט מסויים או אחד מצאצאיו בעץ הויזואלי - זו הדרך המדוייקת
-        /// ביותר לבדוק "על מה בדיוק לחצו", ללא תלות בחישובי טרנספורמציה/
-        /// גבולות ידניים שעלולים לא לקחת בחשבון שוליים/ריפוד/מיקום בפועל.
+        /// האם הנקודה (יחסית ל-WidgetBackground) בתוך גבולות האלמנט. שתיהן באותו מרחב XAML, כך
+        /// שהמיראור של FlowDirection="RightToLeft" מטופל ע"י XAML עצמו ואין צורך לתקן אותו ידנית.
         /// </summary>
-        /// <summary>
-        /// קובעת אם נקודת לחיצה נתונה (lParam, קואורדינטות client גולמיות של
-        /// Win32) נמצאת בתוך התחום הפיזי בפועל של אלמנט מסויים על המסך.
-        ///
-        /// ממירה את שתי הנקודות (הלחיצה, וגבולות האלמנט) לקואורדינטות מסך
-        /// פיזיות אמיתיות ומשווה ביניהן ישירות - הלחיצה דרך ClientToScreen
-        /// (Win32, חד-משמעי), וגבולות האלמנט דרך UIElement.PointToScreen
-        /// (שמטפל נכון, מבפנים, בכל הטרנספורמציות של WPF - כולל את המיראור
-        /// שה-Window מבצע בגלל FlowDirection="RightToLeft"). בכך נמנעים
-        /// לגמרי מהצורך לנחש/לתקן ידנית את כיוון המיראור של קואורדינטות
-        /// Hit-Testing - זו הייתה הסיבה לזיהוי הפוך (עברי/לועזי) בעבר.
-        /// </summary>
-        private bool IsPointOverElement(IntPtr hwnd, IntPtr lParam, FrameworkElement targetElement)
+        private bool IsPointOverElement(Point point, FrameworkElement targetElement)
         {
             if (targetElement.ActualWidth <= 0 || targetElement.ActualHeight <= 0)
             {
                 return false;
             }
 
-            NativeMethods.POINT clickScreenPoint = GetScreenPointFromLParam(hwnd, lParam);
-
-            Point corner1;
-            Point corner2;
             try
             {
-                corner1 = targetElement.PointToScreen(new Point(0, 0));
-                corner2 = targetElement.PointToScreen(new Point(targetElement.ActualWidth, targetElement.ActualHeight));
+                Rect bounds = targetElement.TransformToVisual(WidgetBackground)
+                    .TransformBounds(new Rect(0, 0, targetElement.ActualWidth, targetElement.ActualHeight));
+                return bounds.Contains(point);
             }
-            catch (InvalidOperationException)
+            catch (ArgumentException)
             {
-                return false; // עדיין לא בעץ הויזואלי (למשל בשלב אתחול מוקדם מדי)
+                return false; // עדיין לא בעץ הויזואלי
             }
-
-            double left = Math.Min(corner1.X, corner2.X);
-            double right = Math.Max(corner1.X, corner2.X);
-            double top = Math.Min(corner1.Y, corner2.Y);
-            double bottom = Math.Max(corner1.Y, corner2.Y);
-
-            return clickScreenPoint.X >= left && clickScreenPoint.X <= right &&
-                   clickScreenPoint.Y >= top && clickScreenPoint.Y <= bottom;
         }
 
         /// <summary>
-        /// מדמה לחיצה ימנית **אמיתית** (SendInput, לא הודעת Win32 גולמית -
-        /// ראו הערה ב-NativeMethods) במרכז מלבן השעון האמיתי של Windows,
-        /// כך שנפתחים בדיוק התפריט/החלונית שהיו נפתחים בלחיצה ימנית בפועל
-        /// על השעון המקורי בשורת המשימות. אם השעון מוסתר כרגע (הגדרת
-        /// "הסתר את תצוגת התאריך/שעה המקורית" מופעלת) הוא מוצג זמנית לצורך
-        /// זה בלבד - טיימר ההסתרה החוזרת של MainWindow יסתיר אותו שוב מעצמו
-        /// תוך כשנייה וחצי, אחרי שהתפריט/החלונית כבר נפתחו.
+        /// לחיצה ימנית אמיתית (SendInput) במרכז השעון של Windows, והחזרת הסמן למקומו. שעון מוסתר מוצג
+        /// לרגע, וטיימר ההסתרה מסתיר אותו שוב.
         /// </summary>
         private static void ForwardRightClickToWindowsClock(IntPtr clockWnd, RECT clockScreenRect)
         {
@@ -675,7 +781,7 @@ namespace HebrewTaskbarWidget
             FontFamily fontFamily;
             double fontSize;
 
-            if (settings.UseCustomFont && !string.IsNullOrWhiteSpace(settings.FontFamilyName))
+            if (settings.UseCustomFont && !string.IsNullOrWhiteSpace(settings.FontFamilyName) && settings.FontSize > 0)
             {
                 fontFamily = new FontFamily(settings.FontFamilyName);
                 fontSize = settings.FontSize;
@@ -710,11 +816,10 @@ namespace HebrewTaskbarWidget
             TopLineText.Visibility = settings.ShowTopLine ? Visibility.Visible : Visibility.Collapsed;
             BottomLineText.Visibility = settings.ShowBottomLine ? Visibility.Visible : Visibility.Collapsed;
 
-            if (WidgetLinesPanel.Children.Contains(TopLineText) && WidgetLinesPanel.Children.Contains(BottomLineText))
+            int topIndex = WidgetLinesPanel.Children.IndexOf(TopLineText);
+            int bottomIndex = WidgetLinesPanel.Children.IndexOf(BottomLineText);
+            if (topIndex >= 0 && bottomIndex >= 0)
             {
-                int topIndex = WidgetLinesPanel.Children.IndexOf(TopLineText);
-                int bottomIndex = WidgetLinesPanel.Children.IndexOf(BottomLineText);
-
                 bool currentlySwapped = topIndex > bottomIndex;
                 if (currentlySwapped != settings.SwapLineOrder)
                 {
@@ -737,37 +842,24 @@ namespace HebrewTaskbarWidget
             bool showGregorian = settings.ShowGregorianClock;
             GregorianClockPanel.Visibility = showGregorian ? Visibility.Visible : Visibility.Collapsed;
 
-            // כשהשעון הלועזי מוצג, המפריד תמיד תופס מקום (Visibility.Visible) -
-            // כדי שהרווח בין שתי התצוגות יישאר קבוע גם כשמבטלים אותו; במקרה
-            // הזה רק הצבע הופך לשקוף (הקו לא נראה, אבל הרווח שהוא תופס נשאר).
+            // המפריד תופס מקום כל עוד השעון מוצג, כדי שהרווח לא ישתנה; בלי קו הוא רק שקוף.
             ClockSeparator.Visibility = showGregorian ? Visibility.Visible : Visibility.Collapsed;
-            ClockSeparator.Background = settings.ShowGregorianSeparator
-                ? new SolidColorBrush(Color.FromArgb(0x55, 0xFF, 0xFF, 0xFF))
-                : Brushes.Transparent;
+            ClockSeparator.Background = SeparatorBrush(settings.ShowGregorianSeparator);
 
-            // "המשבצת" של חלק "חג ומועד" נכללת בסדר הילדים בכל פעם שהוא
-            // מופעל בהגדרות - ללא קשר לכך שיש חג היום בפועל (זה נבדק בנפרד,
-            // בכל שנייה, ב-UpdateContent, שקובע רק את ה-Visibility/הטקסט).
+            // משבצת "חג ומועד" נכללת בסדר כשהיא מופעלת, גם בלי חג היום (UpdateContent קובע אם מוצגת).
             bool showHolidaySlot = settings.ShowHolidayPanel;
 
             if (_lastShowGregorianClock != showGregorian || _lastGregorianClockSide != settings.GregorianClockSide ||
                 _lastShowHolidayPanel != showHolidaySlot || _lastHolidayPanelSide != settings.HolidayPanelSide)
             {
-                // RootLayoutPanel הוא Horizontal בתוך חלון RTL: הילד הראשון
-                // מוצג ויזואלית מימין. GregorianClockSide=Left פירושו שהשעון
-                // הלועזי יופיע *משמאל* לשורות העבריות - כלומר, הוא צריך להיות
-                // הילד האחרון (Add אחרי WidgetLinesPanel), ולהיפך עבור Right.
+                // בחלון RTL הילד הראשון מוצג מימין: שעון בצד שמאל = הילד האחרון, ולהיפך.
                 RootLayoutPanel.Children.Clear();
 
                 var order = new List<UIElement>();
 
                 if (showHolidaySlot && settings.HolidayPanelSide == HolidayPanelPosition.BetweenHebrewAndGregorian)
                 {
-                    // רצף מפורש עם בדיוק 2 מפרידים (אחד לכל זוג שכנים) - לא
-                    // "מוסיפים" את חלק החג לתוך רצף הליבה הקיים, כי זה עלול
-                    // ליצור כפל מפרידים בצד אחד וכלום בצד השני (התנהגות באגית
-                    // קודמת). כאן כל אחד מה-2 אלמנטי המפריד (ClockSeparator,
-                    // HolidaySeparator) משמש בדיוק לגבול אחד, בעקביות.
+                    // רצף מפורש עם מפריד אחד לכל זוג שכנים, כדי שלא יהיה כפל מפרידים בצד אחד.
                     if (settings.GregorianClockSide == WidgetAttachSide.Right)
                     {
                         order.Add(GregorianClockPanel);
@@ -827,10 +919,11 @@ namespace HebrewTaskbarWidget
             }
         }
 
+        private static Brush SeparatorBrush(bool visible) =>
+            new SolidColorBrush(visible ? ColorHelper.FromArgb(0x55, 0xFF, 0xFF, 0xFF) : Colors.Transparent);
+
         /// <summary>
-        /// מיישם את צבע רקע קוביית הוידג'ט: ברירת המחדל היא שקיפות מלאה (רואים
-        /// רק את הטקסט), אך ניתן להגדיר בפאנל ההגדרות צבע רקע קבוע (כולל
-        /// שקיפות משלו) לקוביה כולה.
+        /// רקע ומסגרת הוידג'ט: שקוף כברירת מחדל, או צבע ושקיפות מההגדרות.
         /// </summary>
         private void ApplyBackground()
         {
@@ -864,19 +957,12 @@ namespace HebrewTaskbarWidget
             if (settings.UseCustomBackgroundColor && TryParseColor(settings.WidgetBackgroundColorHex, out Color color))
             {
                 byte alpha = (byte)Math.Clamp(settings.WidgetBackgroundOpacity * 255.0, 0, 255);
-                WidgetBackground.Background = new SolidColorBrush(Color.FromArgb(alpha, color.R, color.G, color.B));
+                WidgetBackground.Background = new SolidColorBrush(ColorHelper.FromArgb(alpha, color.R, color.G, color.B));
             }
             else
             {
-                // "שקוף" ויזואלית, אך לא ברמת Alpha=0 האמיתית: לחלון שכבתי
-                // (WS_EX_LAYERED עם AllowsTransparency="True") Windows מנתב
-                // קליקים "דרך" כל פיקסל שה-Alpha שלו הוא בדיוק 0 אל מה
-                // שנמצא מתחתיו (שולחן העבודה/שורת המשימות) - זו הייתה הסיבה
-                // המדוייקת לכך שבמצב שקיפות מלאה אפשר היה ללחוץ רק במקום
-                // זעיר (פיקסלי הטקסט עצמו, שאינם שקופים). Alpha=1 (מתוך 255)
-                // בלתי-נראה לעין לגמרי, אך מבטיח שכל שטח הוידג'ט ימשיך לקבל
-                // קליקים כרגיל.
-                WidgetBackground.Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
+                // Alpha=1 ולא 0: בלתי נראה, אבל כל שטח הוידג'ט קולט לחיצות ולא רק פיקסלי הטקסט.
+                WidgetBackground.Background = new SolidColorBrush(ColorHelper.FromArgb(1, 0, 0, 0));
             }
 
             _lastUseCustomBackground = settings.UseCustomBackgroundColor;
@@ -892,11 +978,8 @@ namespace HebrewTaskbarWidget
         {
             AppSettings settings = SettingsService.Current;
 
-            // "הצג את הוידג'ט בשורת המשימות" - מתג-על שמסתיר את כל הוידג'ט
-            // (Visibility, לא Close) - הטיימרים/הלוגיקה הפנימיים ממשיכים
-            // לרוץ כרגיל ברקע (למשל התראות זמנים, שהן תכונה נפרדת) - רק
-            // התצוגה החזותית של הוידג'ט עצמו מוסתרת.
-            Visibility = settings.ShowWidget ? Visibility.Visible : Visibility.Hidden;
+            // "הצג את הוידג'ט" מסתיר רק את החלון; הטיימרים וההתראות ממשיכים לרוץ.
+            SetWidgetVisible(settings.ShowWidget);
 
             DateTime now = AppTimeService.Now();
             DateTime hebrewDisplayDate = HebrewDayRolloverService.GetEffectiveHebrewDate(now, settings, SettingsService.BuildLocation());
@@ -914,11 +997,7 @@ namespace HebrewTaskbarWidget
                 _lastBottomLine = display.BottomLine;
             }
 
-            // חלק "חג ומועד" - מוצג רק אם הופעל בהגדרות **וגם** יש חג/מועד
-            // ביום המוצג כרגע (לפי אותו תאריך עברי "אפקטיבי" כמו שאר הוידג'ט,
-            // כולל מעבר יום בשקיעה אם הוגדר כך). נבדק בכל רענון (כל שנייה),
-            // כדי שהתוכן יתעדכן ממילא עם חילופי יום - סדר/משבצת הילדים
-            // עצמם (ApplyLineVisibilityAndOrder) מתעדכנים רק בשינוי הגדרות.
+            // "חג ומועד" מוצג רק אם הופעל וגם יש חג ביום העברי המוצג (כולל מעבר יום בשקיעה).
             string? holidayName = HolidayCalendar.GetDisplayText(hebrewDisplayDate, HolidayDisplayContext.Widget);
             bool showHolidayContent = settings.ShowHolidayPanel && !string.IsNullOrEmpty(holidayName);
 
@@ -930,18 +1009,11 @@ namespace HebrewTaskbarWidget
 
             HolidayPanel.Visibility = showHolidayContent ? Visibility.Visible : Visibility.Collapsed;
             HolidaySeparator.Visibility = showHolidayContent ? Visibility.Visible : Visibility.Collapsed;
-            HolidaySeparator.Background = settings.ShowHolidaySeparator
-                ? new SolidColorBrush(Color.FromArgb(0x55, 0xFF, 0xFF, 0xFF))
-                : Brushes.Transparent;
+            HolidaySeparator.Background = SeparatorBrush(settings.ShowHolidaySeparator);
 
-            // שעון/תאריך לועזי - הפורמט נבחר ע"י המשתמש (GregorianDateFormatComboBox
-            // בהגדרות, ברירת מחדל "dd/MM/yyyy" = "05/08/2026") - לא עוד לפי
-            // הפורמט הקצר ("d") של האזור (Region) הנוכחי, כי זה יכול להיראות
-            // שונה מאוד בין אזורים (כולל בלי אפסים מובילים). עדיין משתמשים
-            // ב-AppTimeService.GregorianDisplayCulture בשביל לוח השנה (לועזי,
-            // תמיד) - ראו הערה מפורטת שם.
+            // פורמט התאריך הלועזי לפי ההגדרות, בלוח הלועזי תמיד (GregorianDisplayCulture).
             string gregorianTime = AppTimeService.FormatClockTime(now);
-            string gregorianDate = now.ToString(settings.GregorianDateFormat, AppTimeService.GregorianDisplayCulture);
+            string gregorianDate = FormatGregorianDate(now, settings.GregorianDateFormat);
 
             if (gregorianTime != _lastGregorianTime)
             {
@@ -959,9 +1031,8 @@ namespace HebrewTaskbarWidget
             {
                 if (_lastCustomColorHex != settings.CustomTextColorHex)
                 {
-                    Brush customBrush = TryParseColor(settings.CustomTextColorHex, out Color customColor)
-                        ? new SolidColorBrush(customColor)
-                        : Brushes.White;
+                    Brush customBrush = new SolidColorBrush(
+                        TryParseColor(settings.CustomTextColorHex, out Color customColor) ? customColor : Colors.White);
 
                     SetAllTextColors(customBrush);
                     _lastCustomColorHex = settings.CustomTextColorHex;
@@ -976,8 +1047,40 @@ namespace HebrewTaskbarWidget
             bool isLightTheme = TaskbarThemeService.IsTaskbarLightTheme();
             if (_lastIsLightTheme != isLightTheme)
             {
-                SetAllTextColors(isLightTheme ? Brushes.Black : Brushes.White);
+                SetAllTextColors(new SolidColorBrush(isLightTheme ? Colors.Black : Colors.White));
                 _lastIsLightTheme = isLightTheme;
+            }
+        }
+
+        /// <summary>פורמט תאריך שגוי בהגדרות (נערך ידנית) לא מפיל את הוידג'ט - נופלים לברירת המחדל.</summary>
+        private static string FormatGregorianDate(DateTime now, string format)
+        {
+            try
+            {
+                return now.ToString(format, AppTimeService.GregorianDisplayCulture);
+            }
+            catch (FormatException)
+            {
+                return now.ToString("dd/MM/yyyy", AppTimeService.GregorianDisplayCulture);
+            }
+        }
+
+        /// <summary>מציג/מסתיר את חלון הוידג'ט, רק כשהמצב באמת משתנה.</summary>
+        private void SetWidgetVisible(bool visible)
+        {
+            if (AppWindow.IsVisible == visible)
+            {
+                return;
+            }
+
+            if (visible)
+            {
+                WindowHelper.ShowWithoutActivating(this);
+                _zOrderGuard?.EnsureAboveTaskbar();
+            }
+            else
+            {
+                AppWindow.Hide();
             }
         }
 
@@ -994,129 +1097,68 @@ namespace HebrewTaskbarWidget
         {
             try
             {
-                color = (Color)ColorConverter.ConvertFromString(hex);
+                color = AppTheme.ParseColor(hex);
                 return true;
             }
-            catch
+            catch (Exception ex) when (ex is FormatException or ArgumentException or NullReferenceException)
             {
                 color = Colors.White;
                 return false;
             }
         }
 
-        private void MainWindow_ContentRendered(object? sender, EventArgs e)
+        private static double GetTaskbarDpiScale()
         {
-            ApplyLineVisibilityAndOrder();
-            UpdateContent();
-            ApplyBackground();
-            UpdatePosition();
-
-            _positionTimer.Start();
-            _contentTimer.Start();
-            _clockVisibilityTimer.Start();
-
-            _zOrderGuard ??= new TaskbarZOrderGuard(_hwnd, Dispatcher);
-            _zOrderGuard.Start();
-
-            // מיישמים מיד את מצב ההסתרה השמור (למשל אם המשתמש הפעיל את זה
-            // בהפעלה קודמת) - בלי להמתין לטיק הראשון של הטיימר.
-            WindowsClockVisibilityService.ApplyLiveVisibility(SettingsService.Current.HideWindowsClock);
-
-            // אם גם ההסתרה החיה וגם "צמצום הרווח הריק" מופעלים - יש לבצע גם
-            // הפעלה מחדש של Explorer כבר בעליית התוכנה, אחרת ההסתרה החיה
-            // בלבד (למעלה) משאירה את הרווח הריק ריק (Explorer כבר הקצה לו
-            // שטח לפני שהתוכנה בכלל עלתה). לפי ההגדרה: מפעילים אוטומטית בלי
-            // לשאול, או שואלים אישור קודם (ברירת המחדל).
-            //
-            // יוצא מן הכלל 1: אם התוכנה עולה כחלק מעליית Windows עצמה (הפעלה
-            // אוטומטית) - Explorer עצמו רק עכשיו עולה בפעם הראשונה, ועדיין
-            // לא הקצה שטח לתצוגת השעון המקורית כלל (כי ערך המדיניות כבר
-            // מוגדר מפעם קודמת - ראו SetPolicyValue) - כך שאין צורך, וגם לא
-            // הגיוני, להפעיל אותו מחדש שוב בסמוך לעלייתו הראשונה.
-            //
-            // יוצא מן הכלל 2 (זיהוי חכם): אם explorer.exe כבר עלה מחדש
-            // מסיבה כלשהי (הפעלה מחדש של המחשב, קריסה שהתאוששה, הפעלה
-            // מחדש ידנית) מאז הפעם האחרונה שהתוכנה בדקה/ביצעה הפעלה מחדש -
-            // הוא כבר קרא את ערך המדיניות בעצמו, ואין צורך (ולא הגיוני)
-            // להפעיל אותו מחדש שוב רק כדי להשיג את אותה תוצאה בדיוק.
-            if (SettingsService.Current.HideWindowsClock && SettingsService.Current.HideWindowsClockReduceGap &&
-                !StartupService.IsAutoStartLaunch() && WindowsClockVisibilityService.NeedsExplorerRestart())
-            {
-                switch (SettingsService.Current.ExplorerAutoLaunchMode)
-                {
-                    case ExplorerAutoLaunchMode.Automatic:
-                        WindowsClockVisibilityService.ApplyFullEffectWithRestart(true);
-                        break;
-
-                    case ExplorerAutoLaunchMode.Never:
-                        // המשתמש ביקש לעולם לא להפעיל אוטומטית ולא לשאול -
-                        // לא ביציאה ולא בפתיחה (ראו גם ShutDownCompletely).
-                        // אם יידרש, אפשר תמיד להפעיל ידנית דרך כפתור "הפעל"
-                        // הצמוד בפאנל ההגדרות.
-                        break;
-
-                    case ExplorerAutoLaunchMode.AskEachTime:
-                    default:
-                        MessageBoxResult confirm = AppMessageBoxWindow.Show(
-                            "כדי לצמצם גם את הרווח הריק שנשאר אחרי הסתרת התאריך/שעה המקורית, יש להפעיל מחדש את Explorer (שולחן העבודה ושורת המשימות ייעלמו וייטענו מחדש לרגע). להמשיך?",
-                            "אישור הפעלה מחדש של Explorer",
-                            MessageBoxButton.YesNo,
-                            MessageBoxImage.Question,
-                            this);
-
-                        if (confirm == MessageBoxResult.Yes)
-                        {
-                            WindowsClockVisibilityService.ApplyFullEffectWithRestart(true);
-                        }
-                        break;
-                }
-            }
+            double dpiScale = TaskbarClockLocator.GetTaskbarDpiScale();
+            return dpiScale > 0 ? dpiScale : 1.0;
         }
 
+        private void MoveWindowPhysical(int left, int top) =>
+            NativeMethods.SetWindowPos(_hwnd, IntPtr.Zero, left, top, 0, 0,
+                NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE);
+
         /// <summary>
-        /// ממקם את הוידג'ט לפי מצב המיקום שנבחר בהגדרות:
-        ///
-        /// - AboveTaskbar (ברירת מחדל, בטוח): מעל השעון, מיושר לצד שנבחר.
-        /// - BesideClock (מצב קודם): בתוך גובה שורת המשימות, לצד השעון.
-        /// - CustomEdgeOffset: **בתוך** גובה שורת המשימות (מיושר אנכית בדיוק
-        ///   כמו BesideClock), אך במרחק אופקי קבוע בפיקסלים מהקצה הימני/שמאלי
-        ///   של שורת המשימות עצמה - ולא ביחס למיקום השעון. יש להגדיר מרחק
-        ///   שמניח אותו באיזור פנוי בפועל, אחרת הוא עלול לחפוף לסמלים אחרים.
-        /// - FreeDrag: מיקום מוחלט שנקבע ע"י גרירה חופשית עם Ctrl - לא מחושב
-        ///   מחדש ביחס לשעון/לשורת המשימות, רק מהודק לגבולות המסך.
+        /// ממקם את הוידג'ט לפי מצב המיקום: ליד כפתור "^" או השעון, מרחק קבוע מקצה שורת המשימות, או מיקום
+        /// חופשי. החישוב בפיקסלים פיזיים; ערכים שמורים ב-DIP של שורת המשימות.
         /// </summary>
-        private void UpdatePosition()
+        internal void UpdatePosition()
         {
+            if (_closed)
+            {
+                return;
+            }
+
             AppSettings settings = SettingsService.Current;
 
-            // ראו הערה מפורטת ליד IsShellOverlayLikelyOpen למטה - אם "מסך-על"
-            // של ה-Shell (בעיקר תפריט ההתחל) פתוח כרגע, לא סומכים כלל על
-            // מדידות שורת המשימות החדשות, ופשוט נשארים במקום היציב האחרון.
+            // מסך-על של ה-Shell פתוח: נשארים במקום היציב האחרון.
             if (settings.PositionMode != WidgetPositionMode.FreeDrag &&
                 _lastStableLeft.HasValue && _lastStableTop.HasValue &&
                 IsShellOverlayLikelyOpen())
             {
                 PositionDiagnosticsLogger.Log("מסך-על Shell זוהה כפתוח - מדלגים על עדכון מיקום, נשארים ב-" +
-                    $"({_lastStableLeft.Value:0.#}, {_lastStableTop.Value:0.#})");
+                    $"({_lastStableLeft.Value}, {_lastStableTop.Value}) px");
                 return;
             }
 
-            double dpiScale = TaskbarClockLocator.GetTaskbarDpiScale();
-            if (dpiScale <= 0)
+            // בזמן גרירה פעילה לא "מתקנים" את המיקום - אחרת הגרירה תילחם בעדכון האוטומטי
+            if (_isCtrlDragging)
             {
-                dpiScale = 1.0;
+                return;
             }
 
-            double widgetWidthDip = ActualWidth > 0 ? ActualWidth : Width;
-            double widgetHeightDip = ActualHeight > 0 ? ActualHeight : Height;
+            double dpiScale = GetTaskbarDpiScale();
+
+            SizeInt32 size = AppWindow.Size;
+            double widgetWidth = size.Width;
+            double widgetHeight = size.Height;
 
             double newLeft;
             double newTop;
 
             if (settings.PositionMode == WidgetPositionMode.FreeDrag && settings.FreeDragLeft.HasValue && settings.FreeDragTop.HasValue)
             {
-                newLeft = settings.FreeDragLeft.Value;
-                newTop = settings.FreeDragTop.Value;
+                newLeft = settings.FreeDragLeft.Value * dpiScale;
+                newTop = settings.FreeDragTop.Value * dpiScale;
             }
             else if (settings.PositionMode == WidgetPositionMode.CustomEdgeOffset)
             {
@@ -1125,54 +1167,30 @@ namespace HebrewTaskbarWidget
                     return; // שורת המשימות לא נמצאה כרגע
                 }
 
-                double taskbarLeftDip = taskbarRect.Left / dpiScale;
-                double taskbarRightDip = taskbarRect.Right / dpiScale;
-                double taskbarTopDip = taskbarRect.Top / dpiScale;
-                double taskbarHeightDip = taskbarRect.Height / dpiScale;
-
+                double offset = settings.CustomOffsetPixels * dpiScale;
                 newLeft = settings.CustomOffsetSide == WidgetAttachSide.Left
-                    ? taskbarLeftDip + settings.CustomOffsetPixels
-                    : taskbarRightDip - settings.CustomOffsetPixels - widgetWidthDip;
+                    ? taskbarRect.Left + offset
+                    : taskbarRect.Right - offset - widgetWidth;
 
-                // בתוך גובה שורת המשימות עצמה (ממורכז אנכית), כמו BesideClock -
-                // לא מעל, לפי הדרישה: מרחק מהקצה אמור להחליף מיקום בתוך שורת
-                // המשימות, לא ליצור עוד תצוגה מרחפת מעליה.
-                newTop = taskbarTopDip + (taskbarHeightDip - widgetHeightDip) / 2.0;
+                // בתוך גובה שורת המשימות, ממורכז אנכית.
+                newTop = taskbarRect.Top + (taskbarRect.Height - widgetHeight) / 2.0;
             }
             else
             {
-                // ChevronAttached (ברירת המחדל): צמוד לכפתור "^" (הצג סמלים
-                // מוסתרים) במגש המערכת, ממש כמו BatteryBar. צד ההצמדה תלוי
-                // בכיווניות שורת המשימות: ב-Windows בעברית (RTL) מצמידים
-                // לצד הימני של הכפתור; ב-Windows באנגלית (LTR) לצד השמאלי -
-                // כדי לחקות בדיוק את המיקום שבו סמל מגש חדש/גלוי היה מופיע
-                // לצד הכפתור. כשמראים/מסתירים סמלים מוסתרים נוספים (והכפתור
-                // עצמו זז בעקבות זאת), הוידג'ט זז יחד איתו - כי המיקום נבדק
-                // מחדש כל חצי שנייה.
+                // צמוד לכפתור "^" במגש: לצד הימני שלו ב-RTL ולשמאלי ב-LTR, כמו סמל מגש חדש.
+                // הכפתור זז כשמוסיפים סמלים, והוידג'ט זז איתו בבדיקה הבאה.
                 bool isRtl = TaskbarClockLocator.IsTaskbarRightToLeft();
 
                 if (TaskbarClockLocator.TryLocateChevronButton(out RECT chevronRect))
                 {
-                    double chevronLeftDip = chevronRect.Left / dpiScale;
-                    double chevronRightDip = chevronRect.Right / dpiScale;
-                    double chevronTopDip = chevronRect.Top / dpiScale;
-                    double chevronHeightDip = chevronRect.Height / dpiScale;
-
-                    newLeft = isRtl ? chevronRightDip : chevronLeftDip - widgetWidthDip;
-                    newTop = chevronTopDip + (chevronHeightDip - widgetHeightDip) / 2.0;
+                    newLeft = isRtl ? chevronRect.Right : chevronRect.Left - widgetWidth;
+                    newTop = chevronRect.Top + (chevronRect.Height - widgetHeight) / 2.0;
                 }
                 else if (TaskbarClockLocator.TryLocateClock(out RECT clockRect))
                 {
-                    // גיבוי: אם משום מה כפתור החץ לא נמצא (למשל כל הסמלים
-                    // גלויים ואין בכלל כפתור חץ במגש) - נצמדים לצד השעון
-                    // במקום (מהצד הפנימי, לא חופף לו), כדי שהוידג'ט לא ייעלם.
-                    double clockLeftDip = clockRect.Left / dpiScale;
-                    double clockRightDip = clockRect.Right / dpiScale;
-                    double clockTopDip = clockRect.Top / dpiScale;
-                    double clockHeightDip = clockRect.Height / dpiScale;
-
-                    newLeft = isRtl ? clockRightDip : clockLeftDip - widgetWidthDip;
-                    newTop = clockTopDip + (clockHeightDip - widgetHeightDip) / 2.0;
+                    // אין כפתור "^": נצמדים לצד הפנימי של השעון.
+                    newLeft = isRtl ? clockRect.Right : clockRect.Left - widgetWidth;
+                    newTop = clockRect.Top + (clockRect.Height - widgetHeight) / 2.0;
                 }
                 else
                 {
@@ -1180,59 +1198,40 @@ namespace HebrewTaskbarWidget
                 }
             }
 
-            // הידוק לגבולות המסך **המלאים** (לא רק אזור העבודה, שמחריג את
-            // שורת המשימות) - כדי שגם מצב "מיקום חופשי" (גרירה) וגם "מרחק
-            // מותאם אישית מקצה" יוכלו למקם את הוידג'ט בכל מקום, כולל בתוך
-            // גובה שורת המשימות עצמה, ולא רק מעליה/מחוצה לה.
+            // הידוק לגבולות המסך המלאים (לא אזור העבודה), כדי שאפשר יהיה למקם גם בתוך שורת המשימות.
             if (TaskbarClockLocator.TryGetTaskbarMonitorFullRect(out RECT monitorRect))
             {
-                double monitorLeftDip = monitorRect.Left / dpiScale;
-                double monitorRightDip = monitorRect.Right / dpiScale;
-                double monitorTopDip = monitorRect.Top / dpiScale;
-                double monitorBottomDip = monitorRect.Bottom / dpiScale;
-
-                if (newLeft + widgetWidthDip > monitorRightDip)
+                if (newLeft + widgetWidth > monitorRect.Right)
                 {
-                    newLeft = monitorRightDip - widgetWidthDip;
+                    newLeft = monitorRect.Right - widgetWidth;
                 }
 
-                if (newLeft < monitorLeftDip)
+                if (newLeft < monitorRect.Left)
                 {
-                    newLeft = monitorLeftDip;
+                    newLeft = monitorRect.Left;
                 }
 
-                if (newTop + widgetHeightDip > monitorBottomDip)
+                if (newTop + widgetHeight > monitorRect.Bottom)
                 {
-                    newTop = monitorBottomDip - widgetHeightDip;
+                    newTop = monitorRect.Bottom - widgetHeight;
                 }
 
-                if (newTop < monitorTopDip)
+                if (newTop < monitorRect.Top)
                 {
-                    newTop = monitorTopDip;
+                    newTop = monitorRect.Top;
                 }
 
-                // מטרת הבדיקה: לא בשביל למקם את הוידג'ט עצמו (זה כבר נעשה
-                // למעלה) - אלא כדי לזכור (למקרה שלוח הזמנים ייפתח בעתיד,
-                // ראו ZmanimPopup ו-AppSettings.ZmanimPopupAlignment.Auto)
-                // האם לוח הזמנים, אם היה נפתח *ממורכז* מעל הוידג'ט כרגע,
-                // היה נחתך בקצה מסך - לא רק אם הוידג'ט עצמו ממש צמוד לקצה.
-                // לכן הבדיקה כאן לא מסתפקת בבדיקת מרחק הוידג'ט מהקצה, אלא
-                // מחשבת בפועל את מלבן הלוח המוערך (לפי רוחבו הטיפוסי) סביב
-                // מרכז הוידג'ט, ובודקת אם הוא היה חורג מגבולות המסך. בכוונה
-                // לא מבצעים את הזיהוי הזה "בזמן אמת" בפתיחת הלוח עצמו (זה
-                // היה גורם לו להיפתח ממורכז ואז "לקפוץ" ליישור ברגע האחרון) -
-                // אלא שומרים תוצאה מוכנה מראש, שמתעדכנת בכל פעם שמיקום
-                // הוידג'ט עצמו מתעדכן ממילא.
+                // זוכרים מראש אם לוח זמנים ממורכז מעל הוידג'ט (ברוחב משוער) היה חורג מהמסך,
+                // כדי שבפתיחה הוא ייפתח מיושר לקצה ולא יקפוץ.
                 const double estimatedPopupWidthDip = 300.0;
-                double widgetCenterXDip = newLeft + (widgetWidthDip / 2.0);
-                double popupLeftIfCenteredDip = widgetCenterXDip - (estimatedPopupWidthDip / 2.0);
-                double popupRightIfCenteredDip = widgetCenterXDip + (estimatedPopupWidthDip / 2.0);
+                double halfPopupWidth = estimatedPopupWidthDip * dpiScale / 2.0;
+                double widgetCenterX = newLeft + (widgetWidth / 2.0);
 
-                if (popupRightIfCenteredDip > monitorRightDip)
+                if (widgetCenterX + halfPopupWidth > monitorRect.Right)
                 {
                     _cachedEdgeSnapAlignment = WidgetAttachSide.Right;
                 }
-                else if (popupLeftIfCenteredDip < monitorLeftDip)
+                else if (widgetCenterX - halfPopupWidth < monitorRect.Left)
                 {
                     _cachedEdgeSnapAlignment = WidgetAttachSide.Left;
                 }
@@ -1242,62 +1241,52 @@ namespace HebrewTaskbarWidget
                 }
             }
 
-            // ראו הערה מפורטת ליד הצהרת השדות _lastStableLeft/_pendingSuspiciousLeft
-            // למעלה - קפיצה גדולה ופתאומית לא מוחלת מיד, רק אם היא חוזרת
-            // שוב בבדיקה הבאה (מסנן פריימים חולפים של אנימציות שורת המשימות,
-            // בלי לעכב שינויי מיקום אמיתיים ביותר מסבב בדיקה אחד).
+            int left = (int)Math.Round(newLeft);
+            int top = (int)Math.Round(newTop);
+
+            // קפיצה גדולה מוחלת רק אם חזרה זהה בבדיקה הבאה.
             if (_lastStableLeft.HasValue && _lastStableTop.HasValue)
             {
-                double jump = Math.Max(Math.Abs(newLeft - _lastStableLeft.Value), Math.Abs(newTop - _lastStableTop.Value));
+                int jump = Math.Max(Math.Abs(left - _lastStableLeft.Value), Math.Abs(top - _lastStableTop.Value));
 
-                if (jump > SuspiciousPositionJumpThresholdDip)
+                if (jump > SuspiciousPositionJumpThresholdDip * dpiScale)
                 {
+                    double tolerance = SuspiciousPositionMatchToleranceDip * dpiScale;
                     bool matchesPreviousPending =
                         _pendingSuspiciousLeft.HasValue && _pendingSuspiciousTop.HasValue &&
-                        Math.Abs(newLeft - _pendingSuspiciousLeft.Value) < 2.0 &&
-                        Math.Abs(newTop - _pendingSuspiciousTop.Value) < 2.0;
+                        Math.Abs(left - _pendingSuspiciousLeft.Value) < tolerance &&
+                        Math.Abs(top - _pendingSuspiciousTop.Value) < tolerance;
 
                     if (!matchesPreviousPending)
                     {
                         // קפיצה חשודה חדשה - עדיין לא ראינו אותה פעמיים ברציפות.
                         // לא מיישמים הפעם; הוידג'ט נשאר במקומו האחרון היציב.
                         PositionDiagnosticsLogger.Log(
-                            $"קפיצה חשודה ({jump:0.#} DIP): מ-({_lastStableLeft.Value:0.#},{_lastStableTop.Value:0.#}) " +
-                            $"ל-({newLeft:0.#},{newTop:0.#}), מצב={settings.PositionMode} - ממתין לאישור בבדיקה הבאה");
-                        _pendingSuspiciousLeft = newLeft;
-                        _pendingSuspiciousTop = newTop;
+                            $"קפיצה חשודה ({jump} px): מ-({_lastStableLeft.Value},{_lastStableTop.Value}) " +
+                            $"ל-({left},{top}), מצב={settings.PositionMode} - ממתין לאישור בבדיקה הבאה");
+                        _pendingSuspiciousLeft = left;
+                        _pendingSuspiciousTop = top;
                         return;
                     }
 
                     // אותה קפיצה בדיוק נראתה גם בבדיקה הקודמת - כנראה שינוי
                     // אמיתי (לא רק פריים חולף), ממשיכים ליישם אותה כרגיל.
                     PositionDiagnosticsLogger.Log(
-                        $"קפיצה חשודה ({jump:0.#} DIP) אושרה (נראתה פעמיים ברציפות) - מוחלת: ({newLeft:0.#},{newTop:0.#})");
+                        $"קפיצה חשודה ({jump} px) אושרה (נראתה פעמיים ברציפות) - מוחלת: ({left},{top})");
                 }
 
                 _pendingSuspiciousLeft = null;
                 _pendingSuspiciousTop = null;
             }
 
-            _lastStableLeft = newLeft;
-            _lastStableTop = newTop;
+            _lastStableLeft = left;
+            _lastStableTop = top;
 
-            bool leftChanged = Math.Abs(Left - newLeft) > 0.5 || double.IsNaN(Left);
-            bool topChanged = Math.Abs(Top - newTop) > 0.5 || double.IsNaN(Top);
-
-            if (leftChanged || topChanged)
+            PointInt32 current = AppWindow.Position;
+            if (current.X != left || current.Y != top)
             {
-                PositionDiagnosticsLogger.Log($"מיקום הוחל: ({newLeft:0.#},{newTop:0.#}), מצב={settings.PositionMode}");
-            }
-
-            if (leftChanged)
-            {
-                Left = newLeft;
-            }
-
-            if (topChanged)
-            {
-                Top = newTop;
+                PositionDiagnosticsLogger.Log($"מיקום הוחל: ({left},{top}) px, מצב={settings.PositionMode}");
+                MoveWindowPhysical(left, top);
             }
         }
 
@@ -1306,34 +1295,25 @@ namespace HebrewTaskbarWidget
             ToggleZmanimPopup();
         }
 
-        private Services.GlobalClickWatcher? _widgetMenuClickWatcher;
-
         /// <summary>
-        /// נרשם ל-GlobalClickWatcher ברגע שתפריט ההקשר של הוידג'ט נפתח -
-        /// כדי שהתפריט ייסגר בלחיצה בכל מקום במחשב (לא רק לחיצה בתוך
-        /// התהליך של תאריכון עצמו) - ראו הערה מפורטת ב-GlobalClickWatcher.
+        /// סוגר את התפריט בלחיצה בכל מקום במסך (GlobalClickWatcher), ועוצר את העלאת הוידג'ט
+        /// כדי שלא יסתיר את התפריט.
         /// </summary>
-        private void WidgetContextMenu_Opened(object sender, RoutedEventArgs e)
+        private void WidgetContextMenu_Opened(object? sender, object e)
         {
-            if (sender is not ContextMenu menu)
-            {
-                return;
-            }
+            SetZOrderGuardPaused(true);
 
-            menu.Dispatcher.BeginInvoke(new Action(() =>
-            {
-                IntPtr menuHandle = PresentationSource.FromVisual(menu) is HwndSource hwndSource ? hwndSource.Handle : IntPtr.Zero;
-
-                _widgetMenuClickWatcher = new Services.GlobalClickWatcher(
-                    onClickOutside: () => menu.Dispatcher.BeginInvoke(new Action(() => menu.IsOpen = false)),
-                    getProtectedRootHandles: () => new[] { menuHandle });
-            }), DispatcherPriority.Loaded);
+            _widgetMenuClickWatcher?.Dispose();
+            _widgetMenuClickWatcher = new GlobalClickWatcher(
+                onClickOutside: () => DispatcherQueue.TryEnqueue(() => WidgetContextMenu.Hide()),
+                getProtectedRootHandles: GetUiThreadWindows);
         }
 
-        private void WidgetContextMenu_Closed(object sender, RoutedEventArgs e)
+        private void WidgetContextMenu_Closed(object? sender, object e)
         {
             _widgetMenuClickWatcher?.Dispose();
             _widgetMenuClickWatcher = null;
+            SetZOrderGuardPaused(false);
         }
 
         private void SettingsMenuItem_Click(object sender, RoutedEventArgs e)
@@ -1347,16 +1327,16 @@ namespace HebrewTaskbarWidget
         }
 
         /// <summary>
-        /// פותח את פאנל ההגדרות (חלק 3), או מביא אותו לקדמת המסך אם כבר פתוח.
-        /// forceTabIndex מאפשר לקפוץ ישירות ללשונית מסויימת (למשל התראות) -
-        /// **גם אם** הפאנל כבר פתוח על לשונית אחרת (בניגוד לפתיחה רגילה בלי
-        /// לשונית מבוקשת, ששומרת על הלשונית הנוכחית כדי לא "לגנוב" מהמשתמש
-        /// עריכה שהוא כבר באמצעה). למשל: לחיצה על "הגדרות..." בתפריט אף פעם
-        /// לא מקפיצה ללשונית הראשונה בעל-כורחו; לחיצה על "התראות..." תמיד
-        /// תקפיץ ללשונית ההתראות, גם אם הפאנל כבר היה פתוח על לשונית אחרת.
+        /// פותח את ההגדרות או מביא אותן לקדמה. forceTabIndex עובר ללשונית גם אם החלון כבר פתוח;
+        /// בלעדיו הלשונית הנוכחית נשמרת.
         /// </summary>
         public void OpenSettings(int? forceTabIndex = null)
         {
+            if (_closed)
+            {
+                return;
+            }
+
             if (_settingsWindow is not null)
             {
                 if (forceTabIndex.HasValue)
@@ -1368,41 +1348,56 @@ namespace HebrewTaskbarWidget
                 return;
             }
 
-            _settingsWindow = new SettingsWindow(forceTabIndex ?? 0);
-            _settingsWindow.Closed += (_, _) => _settingsWindow = null;
-            _settingsWindow.Show();
-            _settingsWindow.Activate();
+            var settingsWindow = new SettingsWindow(forceTabIndex ?? 0);
+            settingsWindow.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_settingsWindow, settingsWindow))
+                {
+                    _settingsWindow = null;
+                }
+            };
+            _settingsWindow = settingsWindow;
+            settingsWindow.Activate();
         }
 
         /// <summary>
-        /// פותח את חלונית זמני היום אם היא סגורה, או סוגר אותה אם היא כבר
-        /// פתוחה. זמין הן בלחיצה על הוידג'ט (כולל השעון הלועזי, אם מוצג) והן
-        /// דרך תפריט ההקשר.
+        /// פותח או סוגר את חלונית זמני היום.
         /// </summary>
         private void ToggleZmanimPopup()
         {
             if (_zmanimPopup is not null)
             {
-                _zmanimPopup.Close();
+                _zmanimPopup.Toggle();
                 return;
             }
 
-            // מעבירים את ה-HWND של הוידג'ט עצמו כ"חלון מוגן" נוסף - כך
-            // שלחיצה חוזרת על הוידג'ט בזמן שהפופ-אפ פתוח לא תיחשב "לחיצה
-            // בחוץ" (שהייתה סוגרת אותו ברקע ואז מיד פותחת אותו מחדש), אלא
-            // תגיע לכאן ותסגור אותו כראוי (ראו הערה מפורטת ב-ZmanimPopup).
-            IntPtr widgetHandle = new WindowInteropHelper(this).Handle;
-            _zmanimPopup = new ZmanimPopup(widgetHandle);
-            _zmanimPopup.Closed += (_, _) => _zmanimPopup = null;
+            // הוידג'ט "מוגן" בחלונית: לחיצה עליו כשהיא פתוחה מגיעה לכאן וסוגרת אותה, ולא נחשבת לחיצה בחוץ.
+            var popup = new ZmanimPopup(_hwnd);
+            popup.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_zmanimPopup, popup))
+                {
+                    _zmanimPopup = null;
+                }
+            };
+            _zmanimPopup = popup;
 
-            // ממקמים לפני ההצגה, כדי שהחלון לא יופיע לרגע במקום אחר ואז יקפוץ
-            _zmanimPopup.PositionAboveWidget(Left, Top, ActualWidth, _cachedEdgeSnapAlignment);
-            _zmanimPopup.Show();
+            // ממקמים לפני ההצגה (בפיקסלים פיזיים), כדי שהחלון לא יופיע לרגע במקום אחר ואז יקפוץ
+            PointInt32 position = AppWindow.Position;
+            popup.PositionAboveWidget(position.X, position.Y, AppWindow.Size.Width, _cachedEdgeSnapAlignment);
+            popup.Show();
         }
 
-        private void AboutMenuItem_Click(object sender, RoutedEventArgs e)
+        private async void AboutMenuItem_Click(object sender, RoutedEventArgs e)
         {
-            AboutDialogHelper.Show(this);
+            try
+            {
+                await AboutDialogHelper.ShowAsync(this);
+            }
+            catch (Exception ex)
+            {
+                ErrorLog.Write("About", ex);
+            }
         }
 
         private void ExitMenuItem_Click(object sender, RoutedEventArgs e)
@@ -1411,61 +1406,95 @@ namespace HebrewTaskbarWidget
         }
 
         /// <summary>
-        /// כיבוי מסודר ומלא של כל התוכנה (לא רק סגירת חלון ההגדרות) - עוצר את
-        /// כל הטיימרים ויוצא מהתהליך. נקרא הן מ"יציאה" בתפריט ההקשר של
-        /// הוידג'ט, והן מבקשת יציאה שמגיעה מתהליך אחר (כפתור "כיבוי ויציאה
-        /// מוחלטת" בפאנל ההגדרות - זמין גם דרך כלי הגישה העצמאי).
+        /// יציאה מלאה מהתוכנה: מ"יציאה" בתפריט או מבקשת יציאה מתהליך ההגדרות.
         /// </summary>
-        private void ShutDownCompletely()
+        private async void ShutDownCompletely()
+        {
+            if (_shutdownStarted)
+            {
+                return;
+            }
+
+            _shutdownStarted = true;
+
+            try
+            {
+                StopTimersAndGuard();
+
+                // השעון של Windows חוזר עם היציאה
+                WindowsClockVisibilityService.RestoreNow();
+
+                // עם צמצום הרווח (Windows 10) צריך גם הפעלה מחדש של Explorer כדי להחזיר את המצב לקדמותו,
+                // לפי ExplorerAutoLaunchMode (אוטומטי, לעולם לא, או לשאול).
+                if (SettingsService.Current.HideWindowsClock && SettingsService.Current.HideWindowsClockReduceGap &&
+                    WindowsClockVisibilityService.GetMode() == WindowsClockMode.Legacy)
+                {
+                    switch (SettingsService.Current.ExplorerAutoLaunchMode)
+                    {
+                        case ExplorerAutoLaunchMode.Automatic:
+                            WindowsClockVisibilityService.ApplyFullEffectWithRestart(false);
+                            break;
+
+                        case ExplorerAutoLaunchMode.Never:
+                            // לא מפעילים ולא שואלים - בדיוק כמו בעלייה.
+                            break;
+
+                        case ExplorerAutoLaunchMode.AskEachTime:
+                        default:
+                            MessageBoxResult restoreConfirm = await AppMessageBoxWindow.ShowAsync(
+                                "התוכנה מוגדרת גם לצמצם את הרווח הריק שנשאר במקום התאריך/שעה המקורית - כדי להחזיר את זה לגמרי לקדמותו צריך להפעיל מחדש את Explorer (שולחן העבודה ושורת המשימות ייעלמו וייטענו מחדש לרגע). להחזיר עכשיו?",
+                                "החזרת התצוגה המקורית",
+                                MessageBoxButton.YesNo,
+                                MessageBoxImage.Question,
+                                this);
+
+                            if (restoreConfirm == MessageBoxResult.Yes)
+                            {
+                                WindowsClockVisibilityService.ApplyFullEffectWithRestart(false);
+                            }
+                            break;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                ErrorLog.Write("ShutDown", ex);
+            }
+            finally
+            {
+                App.Shutdown();
+            }
+        }
+
+        private void StopTimersAndGuard()
         {
             _positionTimer.Stop();
             _contentTimer.Stop();
             _clockVisibilityTimer.Stop();
+            _updatePromptTimer.Stop();
             _zOrderGuard?.Dispose();
+            _zOrderGuard = null;
+        }
 
-            // משחזרים את הגלוי של שעון Windows לפני היציאה - אחרת הוא יישאר
-            // מוסתר גם אחרי סגירת התוכנה, בלי שום דרך להחזירו מלבד הפעלה מחדש.
-            WindowsClockVisibilityService.ApplyLiveVisibility(false);
-
-            // אם גם "צמצום הרווח הריק" היה מופעל - ההסתרה החיה למעלה בלבד
-            // לא מספיקה כדי להחזיר את המצב לגמרי: הרווח שהתוכנה צמצמה (ע"י
-            // מדיניות Registry + הפעלה מחדש של Explorer) נשאר מצומצם גם אחרי
-            // סגירת התוכנה, עד הפעלה מחדש נוספת של Explorer. ההתנהגות כאן
-            // תואמת בדיוק להגדרת ExplorerAutoLaunchMode (זהה לעלייה - ראו
-            // MainWindow_ContentRendered): "לא מפעיל" - לא מפעילים ולא
-            // שואלים בכלל, גם לא ביציאה; "הפעלה אוטומטית" - מפעילים מחדש
-            // מיד בלי לשאול; "שאל בכל פעם" (ברירת המחדל) - שואלים אישור
-            // (ולא אוטומטית, כי זה גורם להבהוב קצר של שולחן העבודה).
-            if (SettingsService.Current.HideWindowsClock && SettingsService.Current.HideWindowsClockReduceGap)
+        private void MainWindow_Closed(object sender, WindowEventArgs args)
+        {
+            if (_closed)
             {
-                switch (SettingsService.Current.ExplorerAutoLaunchMode)
-                {
-                    case ExplorerAutoLaunchMode.Automatic:
-                        WindowsClockVisibilityService.ApplyFullEffectWithRestart(false);
-                        break;
-
-                    case ExplorerAutoLaunchMode.Never:
-                        // לא מפעילים ולא שואלים - בדיוק כמו בעלייה.
-                        break;
-
-                    case ExplorerAutoLaunchMode.AskEachTime:
-                    default:
-                        MessageBoxResult restoreConfirm = AppMessageBoxWindow.Show(
-                            "התוכנה מוגדרת גם לצמצם את הרווח הריק שנשאר במקום התאריך/שעה המקורית - כדי להחזיר את זה לגמרי לקדמותו צריך להפעיל מחדש את Explorer (שולחן העבודה ושורת המשימות ייעלמו וייטענו מחדש לרגע). להחזיר עכשיו?",
-                            "החזרת התצוגה המקורית",
-                            MessageBoxButton.YesNo,
-                            MessageBoxImage.Question,
-                            this);
-
-                        if (restoreConfirm == MessageBoxResult.Yes)
-                        {
-                            WindowsClockVisibilityService.ApplyFullEffectWithRestart(false);
-                        }
-                        break;
-                }
+                return;
             }
 
-            Application.Current.Shutdown();
+            _closed = true;
+            StopTimersAndGuard();
+            SettingsService.SettingsChanged -= SettingsService_SettingsChanged;
+            AppTheme.Changed -= ApplyContextMenuTheme;
+            _widgetMenuClickWatcher?.Dispose();
+            _widgetMenuClickWatcher = null;
+            NativeMethods.RemoveWindowSubclass(_hwnd, _subclassProc, UIntPtr.Zero);
+
+            if (WidgetBackground.XamlRoot is { } xamlRoot)
+            {
+                xamlRoot.Changed -= XamlRoot_Changed;
+            }
         }
     }
 }
