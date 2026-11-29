@@ -12,14 +12,28 @@
 דרך תפריט ההקשר (או סמל גלגל השיניים בחלונית הזמנים) נפתח **פאנל הגדרות
 מלא**, כולל תצוגה חופשית מעל שולחן העבודה.
 
-זהו **חלק 1+2+3** — כל שלושת החלקים המתוכננים בפרוייקט הושלמו. ראו
-"מגבלות ידועות" למטה לפרטים על מה שעדיין לא נתמך.
+## הורדה
+
+מ[דף הגרסה האחרונה](https://github.com/yosef-chai/Tarichon/releases/latest):
+
+- `Tarichon-Setup-<גרסה>.exe`: קובץ התקנה, מתאים לרוב המשתמשים.
+- `Tarichon-Portable.zip`: גרסה ניידת בלי התקנה. מחלצים ומפעילים את `HebrewTaskbarWidget.exe`.
+
+התוכנה בודקת עדכונים ומציעה להתקין אותם. כל השינויים מפורטים ב[היסטוריית הגרסאות](CHANGELOG.md).
+
+## מה חדש ב-1.0
+
+- כל החלונות נכתבו מחדש ב-WinUI 3, בעיצוב Windows 11: בהיר, כהה וניגודיות גבוהה.
+- הוידג'ט יכול להחליף את השעון של Windows גם ב-Windows 11.
+- לוח הזמנים בנוי כמו לוח השנה של Windows 11, בשלוש תצוגות: עברי ולועזי, עברי, לועזי.
+- חיפוש בהגדרות.
+- אין צורך להתקין ‎.NET או קובץ התקנה "Full" נפרד.
 
 ---
 
 ## דרישות מערכת
 
-- Windows 10 גרסה 1809 ומעלה, או Windows 11
+- Windows 10 גרסה 1809 ומעלה, או Windows 11 (x64)
 - להרצה: אין צורך להתקין דבר. ‎.NET ו-Windows App SDK כלולים בתוכנה
 - לבנייה מקוד המקור: [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), ו-Visual Studio עם רכיב C++‎ (לקובץ `HebrewTaskbarWidgetSettings.exe`, שנבנה ב-Native AOT)
 
@@ -43,7 +57,7 @@ dotnet run --project src\HebrewTaskbarWidget.SettingsRecovery\HebrewTaskbarWidge
 dotnet test tests\HebrewTaskbarWidget.Tests
 ```
 
-קובץ התקנה (Inno Setup 6): `installer\build-installer.ps1`, ו-`-All` מוסיף גם גרסה ניידת (zip).
+קובץ התקנה וגרסה ניידת: לחיצה כפולה על `installer\build-installer.bat` (נדרש גם Inno Setup 6). הפירוט ב[מדריך ההתקנה](installer/Guide-Installer.md).
 
 ## מבנה הפרוייקט
 
