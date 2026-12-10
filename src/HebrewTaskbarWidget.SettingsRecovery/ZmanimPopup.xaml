@@ -135,9 +135,13 @@
                         </Grid>
                     </Grid>
 
-                    <!-- לוח השנה: תמיד מוצג; בחירת יום מעדכנת את הכותרת ואת הזמנים -->
-                    <controls:HebrewCalendarPicker Grid.Row="2" x:Name="HebrewDatePicker" x:FieldModifier="internal" Margin="10,6,10,10"
-                                                   DateSelected="HebrewDatePicker_DateSelected" />
+                    <!-- לוח השנה; בחירת יום מעדכנת את הכותרת ואת הזמנים. כשהוא למעלה, כפתור החץ פותח וסוגר אותו (ApplySectionOrder) -->
+                    <Grid x:Name="CalendarHost" x:FieldModifier="internal" Grid.Row="2">
+                        <Grid x:Name="CalendarSection" x:FieldModifier="internal" BorderBrush="{ThemeResource FlyoutBorderBrush}">
+                            <controls:HebrewCalendarPicker x:Name="HebrewDatePicker" x:FieldModifier="internal" Margin="10,6,10,10"
+                                                           DateSelected="HebrewDatePicker_DateSelected" />
+                        </Grid>
+                    </Grid>
 
                     <!-- תחתית: תצוגת הלוח, ובקצה חזרה להיום והגדרות -->
                     <Border Grid.Row="3" Background="{ThemeResource FooterBackgroundBrush}" CornerRadius="0,0,7,7"

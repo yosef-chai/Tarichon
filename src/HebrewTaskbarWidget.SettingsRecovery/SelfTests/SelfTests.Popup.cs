@@ -234,16 +234,37 @@ namespace HebrewTaskbarWidget.SelfTests
             Check(outer.Equals(client), $"לחלון הצף יש מסגרת: {outer.Width}x{outer.Height} מול {client.Width}x{client.Height}");
             CheckEqual(1, Grid.GetRow(popup.ZmanimHost), "זמני היום למעלה כברירת מחדל");
 
+            CheckEqual(Visibility.Visible, popup.CalendarSection.Visibility, "לוח השנה מוצג כשהזמנים למעלה");
+
+            // לוח השנה למעלה: בפתיחה רק זמני היום, והחץ פותח את הלוח מעליהם
             AppSettings settings = SettingsService.Current;
             settings.ZmanimPopupCalendarOnTop = true;
             SettingsService.Save(settings);
-            Check(await WaitUntilAsync(() => Grid.GetRow(popup.HebrewDatePicker) == 1), "לוח השנה לא עלה למעלה");
+            Check(await WaitUntilAsync(() => Grid.GetRow(popup.CalendarHost) == 1), "לוח השנה לא עלה למעלה");
             await WaitIdleAsync();
+            CheckEqual(Visibility.Collapsed, popup.CalendarSection.Visibility, "לוח השנה פתוח בלי לחיצה על החץ");
+            CheckEqual(Visibility.Visible, popup.ZmanimSection.Visibility, "זמני היום לא מוצגים");
+
+            Click(popup.ExpandButton);
+            Check(await WaitUntilAsync(() => popup.CalendarSection.Visibility == Visibility.Visible && double.IsNaN(popup.CalendarSection.Height)),
+                "החץ לא פתח את לוח השנה");
+            await WaitIdleAsync(300);
+            Check(SettingsService.Current.ZmanimPopupCalendarExpanded, "פתיחת לוח השנה לא נשמרה");
+            CheckEqual(Visibility.Visible, popup.ZmanimSection.Visibility, "זמני היום נעלמו כשלוח השנה נפתח");
             Check(BoundsIn(popup.HebrewDatePicker, popup.Root).Bottom <= BoundsIn(popup.ZmanimHost, popup.Root).Top + 1, "לוח השנה לא מעל הזמנים");
 
+            Click(popup.ExpandButton);
+            Check(await WaitUntilAsync(() => popup.CalendarSection.Visibility == Visibility.Collapsed), "החץ לא סגר את לוח השנה");
+            Check(!SettingsService.Current.ZmanimPopupCalendarExpanded, "סגירת לוח השנה לא נשמרה");
+
+            // חזרה לסדר הרגיל: לוח השנה גלוי שוב, והחץ שוב של זמני היום
+            settings = SettingsService.Current;
             settings.ZmanimPopupCalendarOnTop = false;
             SettingsService.Save(settings);
             Check(await WaitUntilAsync(() => Grid.GetRow(popup.ZmanimHost) == 1), "הזמנים לא חזרו למעלה");
+            await WaitIdleAsync();
+            CheckEqual(Visibility.Visible, popup.CalendarSection.Visibility, "לוח השנה נשאר מוסתר");
+            Check(ToolTipService.GetToolTip(popup.ExpandButton) as string == "הסתרת זמני היום", "החץ לא חזר לזמני היום");
         }
 
         private static async Task PopupExpandCollapsePersists()

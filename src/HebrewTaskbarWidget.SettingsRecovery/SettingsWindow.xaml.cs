@@ -284,6 +284,7 @@ namespace HebrewTaskbarWidget
                 AdvancedNotificationRules = source.AdvancedNotificationRules.Select(CloneAdvancedRule).ToList(),
                 ZmanimPopupCalendarMode = source.ZmanimPopupCalendarMode,
                 ZmanimPopupZmanimExpanded = source.ZmanimPopupZmanimExpanded,
+                ZmanimPopupCalendarExpanded = source.ZmanimPopupCalendarExpanded,
                 OverlayEnabled = source.OverlayEnabled,
                 OverlayShowTime = source.OverlayShowTime,
                 OverlayShowGregorianDate = source.OverlayShowGregorianDate,
@@ -705,10 +706,10 @@ namespace HebrewTaskbarWidget
             RefreshZmanPanelsPreservingState();
         }
 
-        /// <summary>אפשרויות הצליל: ברירת מחדל, הקראה קולית, צלילים קבועים ובחירת קובץ.</summary>
+        /// <summary>אפשרויות הצליל: הצליל הכללי, הקראה קולית, צלילים קבועים ובחירת קובץ.</summary>
         private static void BuildSoundComboBoxItems(ComboBox combo)
         {
-            combo.Items.Add(new ComboBoxItem { Content = "ברירת מחדל", Tag = SoundComboDefaultTag });
+            combo.Items.Add(new ComboBoxItem { Content = "הצליל הכללי", Tag = SoundComboDefaultTag });
             combo.Items.Add(new ComboBoxItem { Content = "הקראה קולית", Tag = SoundComboVoiceTag });
 
             for (int i = 0; i < FixedSoundKeys.Length; i++)
@@ -2370,6 +2371,7 @@ namespace HebrewTaskbarWidget
                 // נקבעים בכפתורי לוח הזמנים, ולכן נלקחים מהערך העדכני
                 ZmanimPopupCalendarMode = current.ZmanimPopupCalendarMode,
                 ZmanimPopupZmanimExpanded = current.ZmanimPopupZmanimExpanded,
+                ZmanimPopupCalendarExpanded = current.ZmanimPopupCalendarExpanded,
 
                 // --- שולחן העבודה ---
                 OverlayEnabled = OverlayEnabledCheckBox.IsOn,

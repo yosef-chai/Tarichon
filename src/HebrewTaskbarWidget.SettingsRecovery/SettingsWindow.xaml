@@ -321,7 +321,7 @@
                         <controls:SettingsCard Glyph="&#xE718;" Header="מיקום הוידג'ט בשורת המשימות" Keywords="צמוד חץ מרחק קצה פיקסלים">
                             <controls:SettingsCard.Details>
                                 <StackPanel>
-                                    <RadioButton x:Name="PositionChevronRadio" x:FieldModifier="internal" GroupName="PositionMode" Content="צמוד לחץ ה-^ (הצג סמלים מוסתרים) - ברירת מחדל" Checked="PositionMode_Changed" />
+                                    <RadioButton x:Name="PositionChevronRadio" x:FieldModifier="internal" GroupName="PositionMode" Content="צמוד לחץ ה-^ (הצג סמלים מוסתרים)" Checked="PositionMode_Changed" />
                                     <RadioButton x:Name="PositionCustomEdgeRadio" GroupName="PositionMode" Content="במרחק קבוע מקצה שורת המשימות" Checked="PositionMode_Changed" />
                                     <controls:WrapPanel x:Name="CustomEdgeOffsetPanel" Margin="26,4,0,0">
                                         <ComboBox x:Name="CustomOffsetSideComboBox" Width="150" Margin="0,2,0,2" SelectionChanged="CustomOffsetSideComboBox_SelectionChanged">
@@ -342,18 +342,18 @@
                         </controls:SettingsCard>
                         <controls:SettingsCard Glyph="&#xE8A7;" MirrorGlyph="True" Header="מיקום לוח הזמנים" Description="היכן נפתח לוח זמני היום בלחיצה על הוידג'ט">
                             <ComboBox x:Name="ZmanimPopupAlignmentComboBox" MinWidth="240">
-                                <ComboBoxItem Content="אוטומטי - ברירת מחדל" />
+                                <ComboBoxItem Content="אוטומטי" />
                                 <ComboBoxItem Content="ממורכז מעל הוידג'ט" />
                                 <ComboBoxItem Content="מיושר לקצה הימני של הוידג'ט" />
                                 <ComboBoxItem Content="מיושר לקצה השמאלי של הוידג'ט" />
                             </ComboBox>
                         </controls:SettingsCard>
-                        <controls:SettingsCard Glyph="&#xE8CB;" Header="סדר לוח הזמנים" Description="מה מוצג למעלה בלוח שנפתח: זמני היום או לוח השנה"
+                        <controls:SettingsCard Glyph="&#xE8CB;" Header="סדר לוח הזמנים" Description="מה נפתח בלחיצה על הוידג'ט, ומה בכפתור החץ שבלוח"
                                                Keywords="למעלה למטה זמני היום לוח שנה">
                             <ComboBox x:Name="ZmanimPopupOrderComboBox" x:FieldModifier="internal" MinWidth="240"
                                       AutomationProperties.Name="סדר לוח הזמנים">
-                                <ComboBoxItem Content="זמני היום למעלה - ברירת מחדל" />
-                                <ComboBoxItem Content="לוח השנה למעלה" />
+                                <ComboBoxItem Content="זמני היום מעל לוח השנה" />
+                                <ComboBoxItem Content="לוח השנה מעל זמני היום, נפתח בחץ" />
                             </ComboBox>
                         </controls:SettingsCard>
 
@@ -368,7 +368,7 @@
                                             <StackPanel Margin="0,0,32,6">
                                                 <TextBlock Style="{StaticResource FieldLabel}" Text="תבנית התאריך" />
                                                 <ComboBox x:Name="GregorianDateFormatComboBox" MinWidth="190">
-                                                    <ComboBoxItem Content="05/08/2026 - ברירת מחדל" Tag="dd/MM/yyyy" />
+                                                    <ComboBoxItem Content="05/08/2026" Tag="dd/MM/yyyy" />
                                                     <ComboBoxItem Content="2026-08-05" Tag="yyyy-MM-dd" />
                                                     <ComboBoxItem Content="08/05/2026" Tag="MM/dd/yyyy" />
                                                     <ComboBoxItem Content="05.08.2026" Tag="dd.MM.yyyy" />
@@ -416,7 +416,7 @@
                                                   Checked="ReduceGapCheckBox_CheckedChanged" Unchecked="ReduceGapCheckBox_CheckedChanged" />
                                         <TextBlock Style="{StaticResource FieldLabel}" Text="הפעלה מחדש של Explorer בפתיחת התוכנה ובסגירתה" Margin="0,10,0,3" TextWrapping="Wrap" />
                                         <ComboBox x:Name="ExplorerAutoLaunchModeComboBox" MinWidth="220">
-                                            <ComboBoxItem Content="לשאול בכל פעם - ברירת מחדל" />
+                                            <ComboBoxItem Content="לשאול בכל פעם" />
                                             <ComboBoxItem Content="לא להפעיל" />
                                             <ComboBoxItem Content="להפעיל אוטומטית" />
                                         </ComboBox>
@@ -522,10 +522,6 @@
                         </controls:SettingsCard>
 
                         <TextBlock Style="{StaticResource GroupHeader}" Text="אילו מועדים להציג" />
-                        <controls:SettingsCard Glyph="&#xE735;" Header="ימים טובים, חול המועד, חנוכה ופורים" Keywords="ראש השנה יום כיפור סוכות פסח שבועות תשעה באב"
-                                               Description="כולל יום כיפור ותשעה באב. מוצגים תמיד.">
-                            <TextBlock Text="תמיד מוצג" Style="{StaticResource SecondaryTextStyle}" />
-                        </controls:SettingsCard>
                         <controls:SettingsCard Glyph="&#xE7C1;" Header="צומות" Keywords="צום תענית"
                                                Description="צום גדליה, עשרה בטבת, תענית אסתר, תענית בכורות וי&quot;ז בתמוז - כולל דחייה והקדמה">
                             <ToggleSwitch x:Name="HolidayShowFastsCheckBox" Toggled="HolidaySettingControl_Changed" />

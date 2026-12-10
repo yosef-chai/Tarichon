@@ -101,6 +101,9 @@ namespace HebrewTaskbarWidget
         private bool _closing;
         private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _slideTimer;
         private bool? _expanded;
+
+        // null עד ההחלה הראשונה של ApplySectionOrder
+        private bool? _calendarOnTop;
         private int _regionTop = -1;
         private SizeInt32 _regionSize;
         private Storyboard? _expandStoryboard;
@@ -129,7 +132,6 @@ namespace HebrewTaskbarWidget
             AppTheme.Attach(this);
             ApplyCalendarMode(SettingsService.Current.ZmanimPopupCalendarMode);
             ApplySectionOrder(SettingsService.Current.ZmanimPopupCalendarOnTop);
-            ApplyZmanimExpanded(SettingsService.Current.ZmanimPopupZmanimExpanded);
             RefreshDisplay();
 
             Root.PreviewKeyDown += Root_PreviewKeyDown;
@@ -330,21 +332,46 @@ namespace HebrewTaskbarWidget
                 _location = SettingsService.BuildLocation();
                 ApplyCalendarMode(SettingsService.Current.ZmanimPopupCalendarMode);
                 ApplySectionOrder(SettingsService.Current.ZmanimPopupCalendarOnTop);
-                ApplyZmanimExpanded(SettingsService.Current.ZmanimPopupZmanimExpanded);
                 RefreshDisplay();
             });
         }
 
-        /// <summary>זמני היום מעל לוח השנה או מתחתיו. השורה הגמישה (*) תמיד של הזמנים, כי הם נגללים,
-        /// והקו המפריד בצד שפונה ללוח.</summary>
+        /// <summary>
+        /// שני סדרים: זמני היום למעלה ולוח השנה מתחת, כשכפתור החץ מכווץ את הזמנים; או לוח השנה למעלה,
+        /// והוא שנפתח בכפתור החץ, כך שלחיצה על הוידג'ט מציגה רק את זמני היום. השורה הגמישה (*) תמיד
+        /// של הזמנים, כי הם נגללים, והקו המפריד בתחתית החלק העליון.
+        /// </summary>
         internal void ApplySectionOrder(bool calendarOnTop)
         {
+            AppSettings settings = SettingsService.Current;
+            bool expanded = calendarOnTop ? settings.ZmanimPopupCalendarExpanded : settings.ZmanimPopupZmanimExpanded;
+            if (_calendarOnTop == calendarOnTop)
+            {
+                ApplyExpanded(expanded);
+                return;
+            }
+
+            // החלק שהיה מתקפל חוזר להיות גלוי במלואו
+            _expandStoryboard?.Stop();
+            _expandStoryboard = null;
+            ResetSectionLayout();
+            CollapsibleSection.Visibility = Visibility.Visible;
+
+            _calendarOnTop = calendarOnTop;
+            _expanded = null;
             Grid.SetRow(ZmanimHost, calendarOnTop ? 2 : 1);
-            Grid.SetRow(HebrewDatePicker, calendarOnTop ? 1 : 2);
+            Grid.SetRow(CalendarHost, calendarOnTop ? 1 : 2);
             UpperSectionRow.Height = calendarOnTop ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
             LowerSectionRow.Height = calendarOnTop ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
-            ZmanimSection.BorderThickness = calendarOnTop ? new Thickness(0, 1, 0, 0) : new Thickness(0, 0, 0, 1);
+            ZmanimSection.BorderThickness = calendarOnTop ? new Thickness(0) : new Thickness(0, 0, 0, 1);
+            CalendarSection.BorderThickness = calendarOnTop ? new Thickness(0, 0, 0, 1) : new Thickness(0);
+            ApplyExpanded(expanded);
         }
+
+        /// <summary>החלק שכפתור החץ פותח וסוגר: זמני היום, או לוח השנה כשהוא למעלה.</summary>
+        private FrameworkElement CollapsibleHost => _calendarOnTop == true ? CalendarHost : ZmanimHost;
+
+        private FrameworkElement CollapsibleSection => _calendarOnTop == true ? CalendarSection : ZmanimSection;
 
         /// <summary>מציג את מצב התצוגה בכפתורים ובלוח, בלי לשמור.</summary>
         private void ApplyCalendarMode(CalendarDisplayMode mode)
@@ -379,8 +406,8 @@ namespace HebrewTaskbarWidget
             SettingsService.Save(settings);
         }
 
-        /// <summary>מציג או מסתיר את זמני היום ומעדכן את חץ הכפתור (מטה = מכווץ).</summary>
-        private void ApplyZmanimExpanded(bool expanded, bool animate = false)
+        /// <summary>מציג או מסתיר את החלק המתקפל ומעדכן את חץ הכפתור (מטה = מכווץ).</summary>
+        private void ApplyExpanded(bool expanded, bool animate = false)
         {
             // השמירה של לחיצה חוזרת לכאן דרך SettingsChanged, ואסור לה לקטוע את האנימציה
             if (_expanded == expanded)
@@ -398,36 +425,39 @@ namespace HebrewTaskbarWidget
                 FinishExpand();
             }
 
-            string tip = expanded ? "הסתרת זמני היום" : "הצגת זמני היום";
-            ExpandButton.Content = expanded ? "" : "";
+            string what = _calendarOnTop == true ? "לוח השנה" : "זמני היום";
+            string tip = expanded ? $"הסתרת {what}" : $"הצגת {what}";
+            ExpandButton.Content = expanded ? "\uE70E" : "\uE70D";
             ToolTipService.SetToolTip(ExpandButton, tip);
             AutomationProperties.SetName(ExpandButton, tip);
         }
 
-        /// <summary>הגובה גדל או קטן והזמנים נחשפים במקומם, בלי לזוז; בלחיצה חוזרת ממשיך מהגובה הנוכחי.</summary>
+        /// <summary>הגובה גדל או קטן והחלק נחשף במקומו, בלי לזוז; בלחיצה חוזרת ממשיך מהגובה הנוכחי.</summary>
         private void AnimateExpand(bool expanded)
         {
-            double from = ZmanimSection.Visibility == Visibility.Visible ? ZmanimHost.ActualHeight : 0;
-            double opacity = ZmanimSection.Visibility == Visibility.Visible ? ZmanimSection.Opacity : 0;
+            FrameworkElement host = CollapsibleHost;
+            FrameworkElement section = CollapsibleSection;
+            double from = section.Visibility == Visibility.Visible ? host.ActualHeight : 0;
+            double opacity = section.Visibility == Visibility.Visible ? section.Opacity : 0;
 
             // מדידת הגובה המלא, עם רשימה בכפולות של שורה
             _expandStoryboard?.Stop();
             _expandStoryboard = null;
             ResetSectionLayout();
-            ZmanimSection.Visibility = Visibility.Visible;
+            section.Visibility = Visibility.Visible;
             Root.UpdateLayout();
             SnapZmanimListHeight();
             Root.UpdateLayout();
-            double full = ZmanimHost.ActualHeight;
+            double full = host.ActualHeight;
 
-            ZmanimSection.Height = full;
-            ZmanimSection.VerticalAlignment = VerticalAlignment.Bottom;
-            ZmanimHost.Height = from;
+            section.Height = full;
+            section.VerticalAlignment = VerticalAlignment.Bottom;
+            host.Height = from;
             Root.UpdateLayout();
 
             var storyboard = new Storyboard();
-            AddAnimation(storyboard, ZmanimHost, "Height", from, expanded ? full : 0);
-            AddAnimation(storyboard, ZmanimSection, "Opacity", opacity, expanded ? 1 : 0);
+            AddAnimation(storyboard, host, "Height", from, expanded ? full : 0);
+            AddAnimation(storyboard, section, "Opacity", opacity, expanded ? 1 : 0);
             storyboard.Completed += (_, _) =>
             {
                 if (ReferenceEquals(_expandStoryboard, storyboard) && !_closed)
@@ -457,7 +487,7 @@ namespace HebrewTaskbarWidget
         {
             Storyboard? storyboard = _expandStoryboard;
             _expandStoryboard = null;
-            ZmanimSection.Visibility = _expanded == true ? Visibility.Visible : Visibility.Collapsed;
+            CollapsibleSection.Visibility = _expanded == true ? Visibility.Visible : Visibility.Collapsed;
             ResetSectionLayout();
             storyboard?.Stop();
             SnapZmanimListHeight();
@@ -466,18 +496,28 @@ namespace HebrewTaskbarWidget
 
         private void ResetSectionLayout()
         {
-            ZmanimHost.Height = double.NaN;
-            ZmanimSection.Height = double.NaN;
-            ZmanimSection.VerticalAlignment = VerticalAlignment.Stretch;
-            ZmanimSection.Opacity = 1;
+            FrameworkElement host = CollapsibleHost;
+            FrameworkElement section = CollapsibleSection;
+            host.Height = double.NaN;
+            section.Height = double.NaN;
+            section.VerticalAlignment = VerticalAlignment.Stretch;
+            section.Opacity = 1;
         }
 
         private void ExpandButton_Click(object sender, RoutedEventArgs e)
         {
             bool expanded = _expanded != true;
-            ApplyZmanimExpanded(expanded, animate: true);
+            ApplyExpanded(expanded, animate: true);
             AppSettings settings = SettingsService.Current;
-            settings.ZmanimPopupZmanimExpanded = expanded;
+            if (_calendarOnTop == true)
+            {
+                settings.ZmanimPopupCalendarExpanded = expanded;
+            }
+            else
+            {
+                settings.ZmanimPopupZmanimExpanded = expanded;
+            }
+
             SettingsService.Save(settings);
         }
 

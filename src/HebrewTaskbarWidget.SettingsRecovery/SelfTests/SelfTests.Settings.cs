@@ -33,6 +33,7 @@ namespace HebrewTaskbarWidget.SelfTests
             Add("Settings: שמירה בלי שינוי שומרת כל ברירת מחדל", () => CheckRoundTrip(new AppSettings()));
             Add("Settings: שמירה בלי שינוי שומרת כל ערך מותאם", () => CheckRoundTrip(BuildCustomizedSettings()));
             Add("Settings: שמירה לא דורסת העדפות של לוח הזמנים שהשתנו בזמן שהחלון פתוח", SavesPopupPreferencesChangedMeanwhile);
+            Add("Settings: סדר לוח הזמנים חל על לוח פתוח בשמירה", PopupOrderAppliesOnSave);
             Add("Settings: שמירה לא דורסת גרירה של הוידג'ט בזמן שהחלון פתוח", SavesWidgetDraggedMeanwhile);
             Add("Settings: מיקום שנבחר בחלון גובר על גרירה קודמת", PositionChosenInWindowWins);
             Add("Settings: הפעלה עם Windows רושמת את הוידג'ט ולא את כלי ההגדרות", StartWithWindowsRegistersWidget);
@@ -203,6 +204,24 @@ namespace HebrewTaskbarWidget.SelfTests
                 await ApplyAsync(window);
                 Check(!SettingsService.Current.ZmanimPopupZmanimExpanded, "ZmanimPopupZmanimExpanded נדרס");
                 CheckEqual(CalendarDisplayMode.Hebrew, SettingsService.Current.ZmanimPopupCalendarMode, "ZmanimPopupCalendarMode");
+            });
+        }
+
+        private static Task PopupOrderAppliesOnSave()
+        {
+            SettingsService.Save(new AppSettings());
+            return WithSettingsWindowAsync(async window =>
+            {
+                var popup = Track(new ZmanimPopup());
+                popup.Show();
+                Check(await WaitUntilAsync(() => popup.Surface.ActualHeight > 0), "הלוח לא נטען");
+                CheckEqual(1, Grid.GetRow(popup.ZmanimHost), "זמני היום למעלה לפני השינוי");
+
+                window.ZmanimPopupOrderComboBox.SelectedIndex = 1;
+                await ApplyAsync(window);
+                Check(SettingsService.Current.ZmanimPopupCalendarOnTop, "הבחירה לא נשמרה");
+                Check(await WaitUntilAsync(() => Grid.GetRow(popup.CalendarHost) == 1), "לוח השנה לא עלה בלוח הפתוח");
+                popup.Close();
             });
         }
 
@@ -676,6 +695,7 @@ namespace HebrewTaskbarWidget.SelfTests
                 LockWidgetPosition = true,
                 LockOverlayPosition = true,
                 ZmanimPopupAlignment = ZmanimPopupAlignment.LeftEdge,
+                ZmanimPopupCalendarOnTop = true,
                 UseCustomFont = true,
                 FontFamilyName = "Arial",
                 FontSize = 14.5,
@@ -722,6 +742,7 @@ namespace HebrewTaskbarWidget.SelfTests
                 NotificationPlaySound = true,
                 NotificationSoundSource = NotificationSoundSourceMode.Fixed,
                 ZmanimPopupZmanimExpanded = false,
+                ZmanimPopupCalendarExpanded = true,
                 ZmanimPopupCalendarMode = CalendarDisplayMode.Gregorian,
                 OverlayEnabled = true,
                 OverlayShowTime = false,

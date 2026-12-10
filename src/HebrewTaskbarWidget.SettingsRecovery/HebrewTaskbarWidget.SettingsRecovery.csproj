@@ -20,9 +20,9 @@
     <RootNamespace>HebrewTaskbarWidget.SettingsRecovery</RootNamespace>
     <AssemblyName>HebrewTaskbarWidgetSettings</AssemblyName>
 
-    <Version>1.1.0</Version>
-    <AssemblyVersion>1.1.0.0</AssemblyVersion>
-    <FileVersion>1.1.0.0</FileVersion>
+    <Version>1.1.1</Version>
+    <AssemblyVersion>1.1.1.0</AssemblyVersion>
+    <FileVersion>1.1.1.0</FileVersion>
     <Product>הגדרות תאריכון</Product>
     <AssemblyTitle>Tarichon - Settings</AssemblyTitle>
     <Company>Tarichon Project</Company>
