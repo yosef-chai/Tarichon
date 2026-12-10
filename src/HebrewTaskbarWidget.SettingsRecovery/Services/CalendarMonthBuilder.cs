@@ -101,6 +101,80 @@ namespace HebrewTaskbarWidget.Services
             return IsMonthSupported(system, y, m) ? (y, m) : (year, month);
         }
 
+        /// <summary>
+        /// אותו חודש בשנה אחרת, או null אם השנה מחוץ לטווח. בעברי אדר נשאר אדר: בשנה מעוברת
+        /// ניסן הוא חודש 8 ובפשוטה 7. בשנות הקצה, שרק חלקן בטווח, נבחר החודש הנתמך הקרוב.
+        /// </summary>
+        public static (int Year, int Month)? MoveToYear(CalendarSystem system, int year, int month, int targetYear)
+        {
+            int months;
+            try
+            {
+                months = MonthsInYear(system, targetYear);
+                if (system == CalendarSystem.Hebrew && month >= 7)
+                {
+                    month += months - Hebrew.GetMonthsInYear(year);
+                }
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                return null;
+            }
+
+            month = Math.Clamp(month, 1, months);
+            for (int distance = 0; distance < months; distance++)
+            {
+                if (IsMonthSupported(system, targetYear, month - distance))
+                {
+                    return (targetYear, month - distance);
+                }
+
+                if (IsMonthSupported(system, targetYear, month + distance))
+                {
+                    return (targetYear, month + distance);
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>12, או 13 בשנה עברית מעוברת.</summary>
+        public static int MonthsInYear(CalendarSystem system, int year) =>
+            system == CalendarSystem.Gregorian ? 12 : Hebrew.GetMonthsInYear(year);
+
+        /// <summary>שם החודש בלוח הנתון ("אדר א'" בשנה מעוברת).</summary>
+        public static string GetMonthName(CalendarSystem system, int year, int month) =>
+            system == CalendarSystem.Gregorian
+                ? GetGregorianMonthName(month)
+                : HebrewDateFormatter.GetMonthName(month, Hebrew.IsLeapYear(year));
+
+        /// <summary>"2026" או "ה'תשפ"ז".</summary>
+        public static string FormatYear(CalendarSystem system, int year) =>
+            system == CalendarSystem.Gregorian ? year.ToString(CultureInfo.InvariantCulture) : HebrewGematria.FormatYear(year);
+
+        /// <summary>השנים הראשונה והאחרונה שיש בהן חודש נתמך.</summary>
+        public static (int Min, int Max) SupportedYears(CalendarSystem system) =>
+            system == CalendarSystem.Gregorian
+                ? (MinSupportedDate.Year, MaxSupportedDate.Year)
+                : (Hebrew.GetYear(MinSupportedDate), Hebrew.GetYear(MaxSupportedDate));
+
+        /// <summary>השנים בלוח השני שהשנה חופפת, למשל "2026–2027" או "ה'תשפ"ו–ה'תשפ"ז".</summary>
+        public static string BuildYearSubtitle(CalendarSystem system, int year)
+        {
+            (int firstMonth, int lastMonth) = (1, MonthsInYear(system, year));
+            while (firstMonth < lastMonth && !IsMonthSupported(system, year, firstMonth)) { firstMonth++; }
+            while (lastMonth > firstMonth && !IsMonthSupported(system, year, lastMonth)) { lastMonth--; }
+
+            DateTime first = GetMonthRange(system, year, firstMonth).First;
+            DateTime last = GetMonthRange(system, year, lastMonth).Last;
+            CalendarSystem other = system == CalendarSystem.Gregorian ? CalendarSystem.Hebrew : CalendarSystem.Gregorian;
+            int fromYear = MonthContaining(other, first).Year;
+            int toYear = MonthContaining(other, last).Year;
+            return fromYear == toYear
+                ? FormatYear(other, fromYear)
+                : $"{FormatYear(other, fromYear)}–{FormatYear(other, toYear)}";
+        }
+
         public static bool IsMonthSupported(CalendarSystem system, int year, int month)
         {
             try

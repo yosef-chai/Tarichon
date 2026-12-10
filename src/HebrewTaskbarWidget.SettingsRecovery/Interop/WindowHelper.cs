@@ -13,6 +13,12 @@ namespace HebrewTaskbarWidget.Interop
     public static partial class WindowHelper
     {
         private const int GWL_EXSTYLE = -20;
+        private const uint WM_NCCALCSIZE = 0x0083, WM_NCDESTROY = 0x0082;
+        private static readonly UIntPtr FramelessSubclassId = new(0x7A71);
+
+        // מחזיק את ה-delegate של ה-subclass בחיים (אחרת ה-GC אוסף אותו); כל החלונות על תהליכון הממשק
+        private static readonly Dictionary<IntPtr, NativeMethods.SubclassProc> FramelessProcs = new();
+        private const uint SWP_NOSIZE = 0x0001, SWP_NOMOVE = 0x0002, SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010, SWP_FRAMECHANGED = 0x0020;
         private const int GWLP_HWNDPARENT = -8;
         private const long WS_EX_TOOLWINDOW = 0x00000080L;
         private const long WS_EX_APPWINDOW = 0x00040000L;
@@ -49,6 +55,7 @@ namespace HebrewTaskbarWidget.Interop
             presenter.IsMinimizable = false;
             presenter.IsAlwaysOnTop = topmost;
             window.AppWindow.SetPresenter(presenter);
+            RemoveFrame(GetHwnd(window));
             try
             {
                 window.AppWindow.IsShownInSwitchers = false;
@@ -73,6 +80,45 @@ namespace HebrewTaskbarWidget.Interop
                 window.SystemBackdrop = new WinUIEx.TransparentTintBackdrop();
                 RemoveSystemFrame(hwnd);
             }
+        }
+
+        /// <summary>SetBorderAndTitleBar(false, false) משאיר WS_DLGFRAME, שמצייר פס לבן סביב החלון (WindowsAppSDK #3622),
+        /// ו-AppWindow מחזיר אותו גם אחרי הסרה. לכן לחלון אין אזור מסגרת בכלל: WM_NCCALCSIZE מחזיר את כל החלון
+        /// כאזור התוכן, בלי תלות בסגנון.</summary>
+        private static void RemoveFrame(IntPtr hwnd)
+        {
+            if (FramelessProcs.ContainsKey(hwnd))
+            {
+                return;
+            }
+
+            NativeMethods.SubclassProc proc = FramelessWndProc;
+            FramelessProcs[hwnd] = proc;
+            if (!NativeMethods.SetWindowSubclass(hwnd, proc, FramelessSubclassId, UIntPtr.Zero))
+            {
+                FramelessProcs.Remove(hwnd);
+                return;
+            }
+
+            // חישוב המסגרת מחדש עכשיו, ולא רק בשינוי הגודל הבא
+            _ = SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        }
+
+        private static IntPtr FramelessWndProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam, UIntPtr id, UIntPtr refData)
+        {
+            // wParam=TRUE: המלבן המוצע לחלון נשאר כמו שהוא כאזור התוכן, כלומר מסגרת ברוחב 0
+            if (msg == WM_NCCALCSIZE && wParam != IntPtr.Zero)
+            {
+                return IntPtr.Zero;
+            }
+
+            if (msg == WM_NCDESTROY && FramelessProcs.Remove(hwnd, out NativeMethods.SubclassProc? proc))
+            {
+                NativeMethods.RemoveWindowSubclass(hwnd, proc, id);
+            }
+
+            return NativeMethods.DefSubclassProc(hwnd, msg, wParam, lParam);
         }
 
         /// <summary>מסיר את המסגרת הדקה והפינות המעוגלות ש-Windows 11 מוסיף לכל חלון (ב-Windows 10 אין כאלה).</summary>
@@ -115,9 +161,19 @@ namespace HebrewTaskbarWidget.Interop
         public static void ResizeClientDip(Window window, double width, double height)
         {
             double scale = GetScale(window);
-            window.AppWindow.ResizeClient(new SizeInt32(
+            var size = new SizeInt32(
                 Math.Max(1, (int)Math.Ceiling(width * scale)),
-                Math.Max(1, (int)Math.Ceiling(height * scale))));
+                Math.Max(1, (int)Math.Ceiling(height * scale)));
+
+            // ResizeClient מוסיף מסגרת לפי הסגנון, אבל לחלון בלי מסגרת (RemoveFrame) כל החלון הוא התוכן
+            if (FramelessProcs.ContainsKey(GetHwnd(window)))
+            {
+                window.AppWindow.Resize(size);
+            }
+            else
+            {
+                window.AppWindow.ResizeClient(size);
+            }
         }
 
         /// <summary>ממקם כך שאזור התוכן יהיה בדיוק המלבן (פיקסלים): MoveAndResize קובע גודל חיצוני,
@@ -207,6 +263,10 @@ namespace HebrewTaskbarWidget.Interop
 
         [LibraryImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
         private static partial IntPtr SetWindowLongPtr(IntPtr hwnd, int index, IntPtr value);
+
+        [LibraryImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static partial bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);
 
         [LibraryImport("dwmapi.dll")]
         private static partial int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref uint value, int size);

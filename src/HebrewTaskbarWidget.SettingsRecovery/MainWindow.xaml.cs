@@ -141,6 +141,7 @@ namespace HebrewTaskbarWidget
         private bool _isCtrlDragging;
         private bool _dragMoved;
         private bool _leftButtonDownPending;
+        private bool _popupOpenAtPress;
         private NativeMethods.POINT _dragStartScreenPhysical;
         private PointInt32 _dragStartWindowPhysical;
 
@@ -398,11 +399,7 @@ namespace HebrewTaskbarWidget
             _zOrderGuard ??= new TaskbarZOrderGuard(_hwnd, DispatcherQueue);
             _zOrderGuard.Start();
 
-            // גרסאות קודמות כתבו HideClock גם ב-Windows 11, שבו המתג המובנה מחליף אותו
-            if (SettingsService.Current.HideWindowsClock && WindowsClockVisibilityService.GetMode() == WindowsClockMode.Native)
-            {
-                WindowsClockVisibilityService.SetPolicyValue(false);
-            }
+            WindowsClockVisibilityService.ClearLegacyPolicyOnNative();
 
             // מיד, בלי להמתין לטיק הראשון של הטיימר
             ApplyClockVisibility();
@@ -535,6 +532,7 @@ namespace HebrewTaskbarWidget
             else
             {
                 _leftButtonDownPending = true;
+                _popupOpenAtPress = IsZmanimPopupOpen;
             }
         }
 
@@ -579,7 +577,7 @@ namespace HebrewTaskbarWidget
             if (_leftButtonDownPending)
             {
                 _leftButtonDownPending = false;
-                ToggleZmanimPopup();
+                ToggleZmanimPopup(_popupOpenAtPress);
             }
         }
 
@@ -1292,8 +1290,10 @@ namespace HebrewTaskbarWidget
 
         private void ZmanimMenuItem_Click(object sender, RoutedEventArgs e)
         {
-            ToggleZmanimPopup();
+            ToggleZmanimPopup(IsZmanimPopupOpen);
         }
+
+        private bool IsZmanimPopupOpen => _zmanimPopup is { IsOpen: true };
 
         /// <summary>
         /// סוגר את התפריט בלחיצה בכל מקום במסך (GlobalClickWatcher), ועוצר את העלאת הוידג'ט
@@ -1361,13 +1361,20 @@ namespace HebrewTaskbarWidget
         }
 
         /// <summary>
-        /// פותח או סוגר את חלונית זמני היום.
+        /// פותח או סוגר את חלונית זמני היום. wasOpen נקבע ברגע הלחיצה: עד השחרור הלוח כבר עלול
+        /// להתחיל להיסגר מאיבוד פוקוס, ולחיצה שנועדה לסגור הייתה פותחת אותו מחדש.
         /// </summary>
-        private void ToggleZmanimPopup()
+        private void ToggleZmanimPopup(bool wasOpen)
         {
+            if (wasOpen)
+            {
+                _zmanimPopup?.CloseOnce();
+                return;
+            }
+
             if (_zmanimPopup is not null)
             {
-                _zmanimPopup.Toggle();
+                _zmanimPopup.Reopen();
                 return;
             }
 

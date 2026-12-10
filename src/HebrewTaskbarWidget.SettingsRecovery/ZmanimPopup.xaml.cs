@@ -128,6 +128,7 @@ namespace HebrewTaskbarWidget
 
             AppTheme.Attach(this);
             ApplyCalendarMode(SettingsService.Current.ZmanimPopupCalendarMode);
+            ApplySectionOrder(SettingsService.Current.ZmanimPopupCalendarOnTop);
             ApplyZmanimExpanded(SettingsService.Current.ZmanimPopupZmanimExpanded);
             RefreshDisplay();
 
@@ -177,12 +178,14 @@ namespace HebrewTaskbarWidget
             Activate();
         }
 
-        /// <summary>לחיצה חוזרת על הוידג'ט: סוגר, ובאמצע סגירה פותח בחזרה מהמקום הנוכחי.</summary>
-        public void Toggle()
+        /// <summary>פתוח ולא בדרך להיסגר.</summary>
+        public bool IsOpen => !_closed && !_closing;
+
+        /// <summary>פותח בחזרה מהמקום הנוכחי, אם הלוח באמצע סגירה.</summary>
+        public void Reopen()
         {
-            if (!_closing)
+            if (_closed || !_closing)
             {
-                CloseOnce();
                 return;
             }
 
@@ -191,8 +194,8 @@ namespace HebrewTaskbarWidget
             Slide(opening: true, fromCurrent: true);
         }
 
-        /// <summary>סוגר פעם אחת בלבד (איבוד פוקוס, לחיצה בחוץ ו-Escape עשויים להגיע יחד).</summary>
-        private void CloseOnce()
+        /// <summary>סוגר פעם אחת בלבד (איבוד פוקוס, לחיצה בחוץ, Escape ולחיצה על הוידג'ט עשויים להגיע יחד).</summary>
+        public void CloseOnce()
         {
             if (_closed || _closing)
             {
@@ -326,9 +329,21 @@ namespace HebrewTaskbarWidget
 
                 _location = SettingsService.BuildLocation();
                 ApplyCalendarMode(SettingsService.Current.ZmanimPopupCalendarMode);
+                ApplySectionOrder(SettingsService.Current.ZmanimPopupCalendarOnTop);
                 ApplyZmanimExpanded(SettingsService.Current.ZmanimPopupZmanimExpanded);
                 RefreshDisplay();
             });
+        }
+
+        /// <summary>זמני היום מעל לוח השנה או מתחתיו. השורה הגמישה (*) תמיד של הזמנים, כי הם נגללים,
+        /// והקו המפריד בצד שפונה ללוח.</summary>
+        internal void ApplySectionOrder(bool calendarOnTop)
+        {
+            Grid.SetRow(ZmanimHost, calendarOnTop ? 2 : 1);
+            Grid.SetRow(HebrewDatePicker, calendarOnTop ? 1 : 2);
+            UpperSectionRow.Height = calendarOnTop ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+            LowerSectionRow.Height = calendarOnTop ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
+            ZmanimSection.BorderThickness = calendarOnTop ? new Thickness(0, 1, 0, 0) : new Thickness(0, 0, 0, 1);
         }
 
         /// <summary>מציג את מצב התצוגה בכפתורים ובלוח, בלי לשמור.</summary>

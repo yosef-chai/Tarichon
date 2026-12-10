@@ -29,6 +29,8 @@ namespace HebrewTaskbarWidget.SelfTests
             Add("Popup: נפתח ונסגר בהחלקה", PopupSlidesOpenAndClosed);
             Add("Popup: בחירת יום מעדכנת את הכותרת והזמנים, וחזרה להיום", PopupDaySelection);
             Add("Popup: ניווט בין חודשים בלי שהחלון זז או משנה גודל", PopupMonthNavigationKeepsWindowStable);
+            Add("Popup: בחירת חודש ושנה בלי שהחלון זז", PopupYearViewJumpsToAnyYear);
+            Add("Popup: לוח השנה מעל זמני היום לפי ההגדרה", PopupSectionOrderFollowsSetting);
             Add("Popup: כיווץ זמני היום נשמר והחלון לא זז", PopupExpandCollapsePersists);
             Add("Popup: בחירת תצוגה בלוח נשמרת", PopupModeRadiosPersist);
             Add("Popup: האזור השקוף מעל המשטח לא תופס לחיצות", PopupTransparentAreaIsClickThrough);
@@ -62,15 +64,20 @@ namespace HebrewTaskbarWidget.SelfTests
             bool closed = false;
             popup.Closed += (_, _) => closed = true;
 
-            popup.Toggle();
+            Check(popup.IsOpen, "לא פתוח אחרי הפתיחה");
+            popup.CloseOnce();
             Check(!closed && popup.Root.Clip is not null, "נסגר בלי אנימציה");
+            Check(!popup.IsOpen, "נחשב פתוח באמצע הסגירה");
+
+            // סגירה כפולה (איבוד פוקוס ואז הלחיצה עצמה) לא פותחת בחזרה
+            popup.CloseOnce();
             await WaitIdleAsync(20);
-            popup.Toggle();
+            popup.Reopen();
             await WaitIdleAsync(700);
-            Check(!closed, "לחיצה חוזרת באמצע הסגירה לא פתחה בחזרה");
+            Check(!closed && popup.IsOpen, "פתיחה חוזרת באמצע הסגירה לא פתחה בחזרה");
             CheckEqual(initial, Placement(popup), "המיקום אחרי פתיחה חוזרת");
 
-            popup.Toggle();
+            popup.CloseOnce();
             Check(await WaitUntilAsync(() => closed), "הסגירה לא הושלמה");
         }
 
@@ -177,6 +184,66 @@ namespace HebrewTaskbarWidget.SelfTests
                 await CheckStableAsync(popup, initial, $"חזרה אחורה ({mode})");
                 CheckEqual(title, picker.MonthYearText.Text, $"חזרה לאותו חודש ({mode})");
             }
+        }
+
+        /// <summary>הכותרת פותחת את בחירת החודש והשנה; שנה מוקלדת ובחירת חודש חוזרות לרשת הימים באותו גובה.</summary>
+        private static async Task PopupYearViewJumpsToAnyYear()
+        {
+            ZmanimPopup popup = await ShowPopupAsync(aboveWidget: true);
+            var initial = Placement(popup);
+            HebrewCalendarPicker picker = popup.HebrewDatePicker;
+            popup.GregorianModeRadio.IsChecked = true;
+            await WaitIdleAsync();
+            double calendarHeight = picker.ActualHeight;
+
+            Click(picker.TitleButton);
+            await CheckStableAsync(popup, initial, "פתיחת בחירת השנה");
+            CheckEqual(Visibility.Visible, picker.MonthView.Visibility, "בחירת השנה לא נפתחה");
+            Check(Math.Abs(picker.ActualHeight - calendarHeight) < 1, "גובה הלוח השתנה בבחירת השנה");
+            CheckEqual(12, picker.MonthsGrid.Children.Count, "מספר החודשים");
+
+            picker.YearBox.Value = 1950;
+            await WaitIdleAsync();
+            CheckEqual("1950", picker.MonthYearText.Text, "השנה המוקלדת");
+            Click(picker.MonthsGrid.Children.OfType<Button>().Single(b => b.Tag is 3));
+            await CheckStableAsync(popup, initial, "בחירת חודש");
+            CheckEqual(Visibility.Visible, picker.DayView.Visibility, "לא חזר לרשת הימים");
+            CheckEqual("מרץ 1950", picker.MonthYearText.Text, "החודש שנבחר");
+
+            Click(DayButtons(picker).First(b => Cell(b).IsInDisplayedMonth));
+            await WaitIdleAsync();
+            Check(popup.TodayButton.Visibility == Visibility.Visible, "\"היום\" לא מוצג ביום מ-1950");
+            Check(popup.HeaderDateText.Text.Contains("מרץ"), $"הכותרת: {popup.HeaderDateText.Text}");
+
+            // שנה עברית מעוברת: 13 חודשים
+            popup.HebrewModeRadio.IsChecked = true;
+            await WaitIdleAsync();
+            Click(picker.TitleButton);
+            picker.YearBox.Value = 5784;
+            await WaitIdleAsync();
+            CheckEqual(13, picker.MonthsGrid.Children.Count, "חודשי שנה מעוברת");
+            await CheckStableAsync(popup, initial, "שנה עברית");
+        }
+
+        private static async Task PopupSectionOrderFollowsSetting()
+        {
+            ZmanimPopup popup = await ShowPopupAsync(aboveWidget: true);
+
+            // בלי מסגרת מערכת (WS_DLGFRAME צייר פס לבן סביב החלונות הצפים)
+            SizeInt32 outer = popup.AppWindow.Size, client = popup.AppWindow.ClientSize;
+            Check(outer.Equals(client), $"לחלון הצף יש מסגרת: {outer.Width}x{outer.Height} מול {client.Width}x{client.Height}");
+            CheckEqual(1, Grid.GetRow(popup.ZmanimHost), "זמני היום למעלה כברירת מחדל");
+
+            AppSettings settings = SettingsService.Current;
+            settings.ZmanimPopupCalendarOnTop = true;
+            SettingsService.Save(settings);
+            Check(await WaitUntilAsync(() => Grid.GetRow(popup.HebrewDatePicker) == 1), "לוח השנה לא עלה למעלה");
+            await WaitIdleAsync();
+            Check(BoundsIn(popup.HebrewDatePicker, popup.Root).Bottom <= BoundsIn(popup.ZmanimHost, popup.Root).Top + 1, "לוח השנה לא מעל הזמנים");
+
+            settings.ZmanimPopupCalendarOnTop = false;
+            SettingsService.Save(settings);
+            Check(await WaitUntilAsync(() => Grid.GetRow(popup.ZmanimHost) == 1), "הזמנים לא חזרו למעלה");
         }
 
         private static async Task PopupExpandCollapsePersists()

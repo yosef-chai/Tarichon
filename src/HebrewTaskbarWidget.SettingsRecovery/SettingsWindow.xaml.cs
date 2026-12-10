@@ -217,6 +217,7 @@ namespace HebrewTaskbarWidget
                 UseCustomTextColor = source.UseCustomTextColor,
                 CustomTextColorHex = source.CustomTextColorHex,
                 ZmanimPopupAlignment = source.ZmanimPopupAlignment,
+                ZmanimPopupCalendarOnTop = source.ZmanimPopupCalendarOnTop,
                 StartWithWindows = source.StartWithWindows,
                 CheckForUpdates = source.CheckForUpdates,
                 HideWindowsClock = source.HideWindowsClock,
@@ -920,6 +921,7 @@ namespace HebrewTaskbarWidget
 
             // הפעלה עם Windows נקראת מה-Registry עצמו, כדי לשקף גם שינוי מחוץ לתוכנה
             ZmanimPopupAlignmentComboBox.SelectedIndex = (int)s.ZmanimPopupAlignment;
+            ZmanimPopupOrderComboBox.SelectedIndex = s.ZmanimPopupCalendarOnTop ? 1 : 0;
             StartWithWindowsCheckBox.IsOn = StartupService.IsEnabled();
             CheckForUpdatesCheckBox.IsOn = s.CheckForUpdates;
             RefreshUpdateUi();
@@ -2274,6 +2276,7 @@ namespace HebrewTaskbarWidget
                 CustomTextColorHex = TextColorPicker.SelectedColorHex,
 
                 ZmanimPopupAlignment = (ZmanimPopupAlignment)Math.Max(0, ZmanimPopupAlignmentComboBox.SelectedIndex),
+                ZmanimPopupCalendarOnTop = ZmanimPopupOrderComboBox.SelectedIndex == 1,
                 StartWithWindows = StartWithWindowsCheckBox.IsOn,
                 CheckForUpdates = CheckForUpdatesCheckBox.IsOn,
                 HideWindowsClock = HideWindowsClockCheckBox.IsOn,
@@ -2415,6 +2418,7 @@ namespace HebrewTaskbarWidget
             // רק הוידג'ט מסתיר. החזרה נעשית גם מכאן, למקרה שהוידג'ט נסגר בכוח והשעון נשאר מוסתר.
             if (!s.HideWindowsClock)
             {
+                WindowsClockVisibilityService.ClearLegacyPolicyOnNative();
                 WindowsClockVisibilityService.RestoreNow();
             }
 

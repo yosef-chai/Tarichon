@@ -348,6 +348,14 @@
                                 <ComboBoxItem Content="מיושר לקצה השמאלי של הוידג'ט" />
                             </ComboBox>
                         </controls:SettingsCard>
+                        <controls:SettingsCard Glyph="&#xE8CB;" Header="סדר לוח הזמנים" Description="מה מוצג למעלה בלוח שנפתח: זמני היום או לוח השנה"
+                                               Keywords="למעלה למטה זמני היום לוח שנה">
+                            <ComboBox x:Name="ZmanimPopupOrderComboBox" x:FieldModifier="internal" MinWidth="240"
+                                      AutomationProperties.Name="סדר לוח הזמנים">
+                                <ComboBoxItem Content="זמני היום למעלה - ברירת מחדל" />
+                                <ComboBoxItem Content="לוח השנה למעלה" />
+                            </ComboBox>
+                        </controls:SettingsCard>
 
                         <TextBlock Style="{StaticResource GroupHeader}" Text="תוכן הוידג'ט" />
                         <controls:SettingsCard Glyph="&#xE787;" Header="שעה ותאריך לועזי" Description="מוצגים לצד התאריך העברי, כמו השעון של Windows" Keywords="פורמט תאריך קו מפריד">

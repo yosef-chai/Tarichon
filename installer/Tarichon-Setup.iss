@@ -5,7 +5,7 @@
 #define MyAppName "תאריכון"
 #define MyAppNameEn "Tarichon"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.0"
+  #define MyAppVersion "1.1.0"
 #endif
 #define MyAppPublisher "ישראל אמיתי ו-א.מ."
 #define MyAppURL "https://github.com/yosef-chai/Tarichon"
@@ -218,6 +218,7 @@ begin
     end;
     RegDeleteValue(HKCU, 'Software\Tarichon', 'OriginalShowSystrayDateTime');
   end;
+  RegDeleteValue(HKCU, 'Software\Tarichon', 'PolicyClearedExplorerStart');
 
   RegDeleteKeyIfEmpty(HKCU, 'Software\Tarichon');
 end;
@@ -231,7 +232,9 @@ var
 begin
   PolicyKeyPath := 'Software\Microsoft\Windows\CurrentVersion\Policies\Explorer';
 
-  if RegValueExists(HKCU, PolicyKeyPath, 'HideClock') then
+  // PolicyClearedExplorerStart: התוכנה כבר מחקה את HideClock, אבל ייתכן ש-Explorer הנוכחי עוד מסתיר לפיו
+  if RegValueExists(HKCU, PolicyKeyPath, 'HideClock') or
+     RegValueExists(HKCU, 'Software\Tarichon', 'PolicyClearedExplorerStart') then
   begin
     RegDeleteValue(HKCU, PolicyKeyPath, 'HideClock');
 
@@ -250,7 +253,8 @@ begin
     TerminateRunningAppProcesses();
 
     RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', '{#StartupRunValueName}');
-    RestoreWindows11Clock();
+    // קודם המדיניות: היא קוראת את הסימון ש-RestoreWindows11Clock מוחקת
     RestoreWindowsTaskbarToDefaults();
+    RestoreWindows11Clock();
   end;
 end;

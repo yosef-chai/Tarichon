@@ -20,6 +20,12 @@ namespace HebrewTaskbarWidget.Controls
         private int _displayedYear;
         private int _displayedMonth;
 
+        // תצוגת השנה (בחירת חודש ושנה) במקום רשת הימים
+        private bool _yearView;
+
+        // הצבת ערך ב-YearBox מהקוד מפעילה ValueChanged
+        private bool _settingYearBox;
+
         public DateTime? SelectedDate { get; private set; }
 
         public CalendarDisplayMode DisplayMode { get; private set; } = CalendarDisplayMode.Both;
@@ -39,6 +45,7 @@ namespace HebrewTaskbarWidget.Controls
         public void ShowMonthContaining(DateTime gregorianDate)
         {
             SelectedDate = gregorianDate.Date;
+            _yearView = false;
             (_displayedYear, _displayedMonth) = CalendarMonthBuilder.MonthContaining(Mode, gregorianDate);
             Rebuild();
         }
@@ -57,9 +64,56 @@ namespace HebrewTaskbarWidget.Controls
 
         private void StepMonth(int delta)
         {
+            if (_yearView)
+            {
+                MoveToYear(_displayedYear + delta);
+                return;
+            }
+
             (_displayedYear, _displayedMonth) = CalendarMonthBuilder.Step(Mode, _displayedYear, _displayedMonth, delta);
             Rebuild();
             AnimateMonthChange(delta);
+        }
+
+        private void TitleButton_Click(object sender, RoutedEventArgs e) => SetYearView(!_yearView);
+
+        /// <summary>מעבר בין רשת הימים לבחירת חודש ושנה. הגובה זהה, כך שהלוח לא קופץ.</summary>
+        internal void SetYearView(bool yearView)
+        {
+            _yearView = yearView;
+            Rebuild();
+            if (yearView)
+            {
+                MonthsGrid.Children.OfType<Button>().FirstOrDefault(b => b.Tag is int m && m == _displayedMonth)?.Focus(FocusState.Programmatic);
+            }
+        }
+
+        private void YearBox_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+        {
+            if (_settingYearBox || double.IsNaN(args.NewValue))
+            {
+                return;
+            }
+
+            MoveToYear((int)Math.Round(args.NewValue));
+        }
+
+        /// <summary>אותו חודש בשנה אחרת; שנה מחוץ לטווח מחזירה את התיבה לשנה המוצגת.</summary>
+        private void MoveToYear(int year)
+        {
+            if (CalendarMonthBuilder.MoveToYear(Mode, _displayedYear, _displayedMonth, year) is { } target)
+            {
+                (_displayedYear, _displayedMonth) = target;
+            }
+
+            Rebuild();
+        }
+
+        private void SelectMonth(int month)
+        {
+            _displayedMonth = month;
+            SetYearView(false);
+            AnimateMonthChange(1);
         }
 
         /// <summary>החודש החדש נכנס מלמטה (הבא) או מלמעלה (הקודם), כמו בלוח השנה של Windows 11.</summary>
@@ -90,6 +144,16 @@ namespace HebrewTaskbarWidget.Controls
                 (_displayedYear, _displayedMonth) = CalendarMonthBuilder.MonthContaining(Mode, AppTimeService.Today());
             }
 
+            DayView.Visibility = _yearView ? Visibility.Collapsed : Visibility.Visible;
+            MonthView.Visibility = _yearView ? Visibility.Visible : Visibility.Collapsed;
+            AutomationProperties.SetName(TitleButton, _yearView ? "חזרה לימי החודש" : "בחירת חודש ושנה");
+            if (_yearView)
+            {
+                RebuildYearView();
+                return;
+            }
+
+            SetStepButtons("חודש קודם", "חודש הבא");
             CalendarMonthView view = CalendarMonthBuilder.Build(Mode, _displayedYear, _displayedMonth);
             bool both = DisplayMode == CalendarDisplayMode.Both;
             MonthYearText.Text = view.Title;
@@ -142,6 +206,72 @@ namespace HebrewTaskbarWidget.Controls
                 DaysGrid.Children.Add(button);
                 ApplyCellStates(button, cell, hasHoliday, today);
             }
+        }
+
+        /// <summary>כותרת השנה, תיבת השנה וחודשי השנה (12 או 13) בארבע עמודות.</summary>
+        private void RebuildYearView()
+        {
+            CalendarSystem system = Mode;
+            MonthYearText.Text = CalendarMonthBuilder.FormatYear(system, _displayedYear);
+            SubtitleText.Text = CalendarMonthBuilder.BuildYearSubtitle(system, _displayedYear);
+            SubtitleText.Visibility = DisplayMode == CalendarDisplayMode.Gregorian ? Visibility.Collapsed : Visibility.Visible;
+
+            SetStepButtons("שנה קודמת", "שנה הבאה");
+            PrevMonthButton.IsEnabled = CalendarMonthBuilder.MoveToYear(system, _displayedYear, _displayedMonth, _displayedYear - 1) is not null;
+            NextMonthButton.IsEnabled = CalendarMonthBuilder.MoveToYear(system, _displayedYear, _displayedMonth, _displayedYear + 1) is not null;
+
+            (int minYear, int maxYear) = CalendarMonthBuilder.SupportedYears(system);
+            _settingYearBox = true;
+            YearBox.Minimum = minYear;
+            YearBox.Maximum = maxYear;
+            YearBox.Value = _displayedYear;
+            _settingYearBox = false;
+            YearHintText.Text = system == CalendarSystem.Hebrew ? "לדוגמה 5787" : $"{minYear}–{maxYear}";
+
+            int months = CalendarMonthBuilder.MonthsInYear(system, _displayedYear);
+            int columns = MonthsGrid.ColumnDefinitions.Count;
+            MonthsGrid.Children.Clear();
+            MonthsGrid.RowDefinitions.Clear();
+            for (int r = 0; r < (months + columns - 1) / columns; r++)
+            {
+                MonthsGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            }
+
+            (int todayYear, int todayMonth) = CalendarMonthBuilder.MonthContaining(system, AppTimeService.Today());
+            for (int month = 1; month <= months; month++)
+            {
+                string name = CalendarMonthBuilder.GetMonthName(system, _displayedYear, month);
+                bool isCurrent = _displayedYear == todayYear && month == todayMonth;
+                string styleKey = (month == _displayedMonth, isCurrent) switch
+                {
+                    (true, true) => "DisplayedCurrentMonthCellButtonStyle",
+                    (true, false) => "DisplayedMonthCellButtonStyle",
+                    (false, true) => "CurrentMonthCellButtonStyle",
+                    _ => "MonthCellButtonStyle",
+                };
+                var button = new Button
+                {
+                    Content = name,
+                    Tag = month,
+                    Style = (Style)Resources[styleKey],
+                    IsEnabled = CalendarMonthBuilder.IsMonthSupported(system, _displayedYear, month),
+                };
+
+                AutomationProperties.SetName(button, $"{name} {CalendarMonthBuilder.FormatYear(system, _displayedYear)}");
+                int selected = month;
+                button.Click += (_, _) => SelectMonth(selected);
+                Grid.SetRow(button, (month - 1) / columns);
+                Grid.SetColumn(button, (month - 1) % columns);
+                MonthsGrid.Children.Add(button);
+            }
+        }
+
+        private void SetStepButtons(string previous, string next)
+        {
+            ToolTipService.SetToolTip(PrevMonthButton, previous);
+            AutomationProperties.SetName(PrevMonthButton, previous);
+            ToolTipService.SetToolTip(NextMonthButton, next);
+            AutomationProperties.SetName(NextMonthButton, next);
         }
 
         private static StackPanel BuildCellContent(CalendarDayCell cell, bool withSecondary, bool isToday)

@@ -225,4 +225,40 @@ public class CalendarMonthBuilderTests
         (DateTime first, DateTime last) = CalendarMonthBuilder.GetMonthRange(view.System, view.Year, view.Month);
         Assert.Equal((last - first).Days + 1, lastIn - firstIn + 1);
     }
+
+    [Theory]
+    [InlineData(2026, 10, 1950, 1950, 10)] // לועזי: אותו חודש
+    [InlineData(5787, 6, 5786, 5786, 6)]   // אדר א' (מעוברת) -> אדר (פשוטה)
+    [InlineData(5787, 7, 5786, 5786, 6)]   // אדר ב' -> אדר
+    [InlineData(5787, 8, 5786, 5786, 7)]   // ניסן נשאר ניסן
+    [InlineData(5786, 7, 5787, 5787, 8)]   // ניסן -> ניסן במעוברת
+    [InlineData(5786, 1, 5710, 5710, 1)]   // תשרי בשנה רחוקה
+    public void MoveToYear_KeepsTheSameMonth(int year, int month, int target, int expectedYear, int expectedMonth)
+    {
+        CalendarSystem system = year > 5000 ? CalendarSystem.Hebrew : CalendarSystem.Gregorian;
+        Assert.True(Hebrew.IsLeapYear(5787) && !Hebrew.IsLeapYear(5786));
+        Assert.Equal((expectedYear, expectedMonth), CalendarMonthBuilder.MoveToYear(system, year, month, target));
+    }
+
+    [Fact]
+    public void MoveToYear_OutOfRangeIsNull_AndEdgeYearsSnapToSupportedMonth()
+    {
+        Assert.Null(CalendarMonthBuilder.MoveToYear(CalendarSystem.Gregorian, 2026, 1, 1000));
+        Assert.Null(CalendarMonthBuilder.MoveToYear(CalendarSystem.Hebrew, 5787, 1, 7000));
+
+        // השנה הראשונה בטווח נתמכת רק בחלקה: תשרי שלה לפני התאריך הנתמך הראשון
+        (int minYear, _) = CalendarMonthBuilder.SupportedYears(CalendarSystem.Hebrew);
+        (int Year, int Month)? edge = CalendarMonthBuilder.MoveToYear(CalendarSystem.Hebrew, 5787, 1, minYear);
+        Assert.NotNull(edge);
+        Assert.True(CalendarMonthBuilder.IsMonthSupported(CalendarSystem.Hebrew, edge.Value.Year, edge.Value.Month));
+    }
+
+    [Fact]
+    public void YearSubtitle_ShowsTheOtherCalendarYears()
+    {
+        Assert.Equal("ה'תשפ\"ו–ה'תשפ\"ז", CalendarMonthBuilder.BuildYearSubtitle(CalendarSystem.Gregorian, 2026));
+        Assert.Equal("2026–2027", CalendarMonthBuilder.BuildYearSubtitle(CalendarSystem.Hebrew, 5787));
+        Assert.Equal(13, CalendarMonthBuilder.MonthsInYear(CalendarSystem.Hebrew, 5787));
+        Assert.Equal("אדר ב'", CalendarMonthBuilder.GetMonthName(CalendarSystem.Hebrew, 5787, 7));
+    }
 }

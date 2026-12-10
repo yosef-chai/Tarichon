@@ -87,8 +87,8 @@
                 <Grid Width="338">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
+                        <RowDefinition x:Name="UpperSectionRow" Height="*" />
+                        <RowDefinition x:Name="LowerSectionRow" Height="Auto" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
@@ -107,8 +107,8 @@
                         </Grid>
                     </Border>
 
-                    <!-- זמני היום הנבחר; נגללים כשאין מספיק גובה -->
-                    <Grid x:Name="ZmanimHost" Grid.Row="1">
+                    <!-- זמני היום הנבחר; נגללים כשאין מספיק גובה. הסדר מול לוח השנה: ApplySectionOrder -->
+                    <Grid x:Name="ZmanimHost" x:FieldModifier="internal" Grid.Row="1">
                         <Grid x:Name="ZmanimSection" x:FieldModifier="internal"
                               BorderBrush="{ThemeResource FlyoutBorderBrush}" BorderThickness="0,0,0,1" Padding="12,10,12,12">
                             <Grid.RowDefinitions>

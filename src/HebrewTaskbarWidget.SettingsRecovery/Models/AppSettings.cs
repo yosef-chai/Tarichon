@@ -242,6 +242,8 @@ namespace HebrewTaskbarWidget.Models
         public WidgetPositionMode PositionMode { get; set; } = WidgetPositionMode.ChevronAttached;
         /// <summary>איך לוח הזמנים ממוקם אופקית ביחס לוידג'ט כשהוא נפתח (מיקום וזמנים, לשונית "כללי").</summary>
         public ZmanimPopupAlignment ZmanimPopupAlignment { get; set; } = ZmanimPopupAlignment.Auto;
+        /// <summary>בלוח הזמנים: לוח השנה מעל זמני היום (ברירת המחדל: הזמנים למעלה).</summary>
+        public bool ZmanimPopupCalendarOnTop { get; set; } = false;
 
         // --- מצב "מרחק מותאם אישית מקצה שורת המשימות" (WidgetPositionMode.CustomEdgeOffset) ---
         public WidgetAttachSide CustomOffsetSide { get; set; } = WidgetAttachSide.Left;

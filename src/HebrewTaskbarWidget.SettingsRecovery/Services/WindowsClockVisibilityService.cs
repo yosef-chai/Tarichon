@@ -31,6 +31,7 @@ namespace HebrewTaskbarWidget.Services
         private const string DefaultStateKeyPath = @"Software\Tarichon";
         private const string OriginalValueName = "OriginalShowSystrayDateTime";
         private const int OriginalWasMissing = 2;
+        private const string PolicyExplorerStartValueName = "PolicyClearedExplorerStart";
 
         private static readonly object Gate = new();
 
@@ -78,8 +79,71 @@ namespace HebrewTaskbarWidget.Services
             else
             {
                 RestoreNative();
+                if (mode == WindowsClockMode.Native)
+                {
+                    RestartExplorerIfPolicyStillLoaded();
+                }
             }
         }
+
+        /// <summary>
+        /// גרסאות קודמות כתבו HideClock גם ב-Windows 11, ושם המתג המובנה מחליף אותו. המדיניות נקראת רק
+        /// בעליית Explorer: גם אחרי מחיקתה השעון נשאר מוסתר (והמתג של Windows נעול) עד שהוא עולה מחדש.
+        /// לכן נרשם זמן העלייה, וכשמחזירים את השעון באותו Explorer מפעילים אותו מחדש.
+        /// </summary>
+        public static void ClearLegacyPolicyOnNative()
+        {
+            if (KeyPathOverride is not null || !IsPolicyValueSet() || GetMode() != WindowsClockMode.Native)
+            {
+                return;
+            }
+
+            SetPolicyValue(false);
+            if (IsPolicyValueSet() || TryGetExplorerStartTimeUtc() is not DateTime start)
+            {
+                return;
+            }
+
+            try
+            {
+                using RegistryKey state = Registry.CurrentUser.CreateSubKey(StateKeyPath, writable: true);
+                state.SetValue(PolicyExplorerStartValueName, start.Ticks, RegistryValueKind.QWord);
+            }
+            catch (Exception ex)
+            {
+                ErrorLog.Write("HideClockPolicy", ex);
+            }
+        }
+
+        private static void RestartExplorerIfPolicyStillLoaded()
+        {
+            if (KeyPathOverride is not null)
+            {
+                return;
+            }
+
+            try
+            {
+                using RegistryKey? state = Registry.CurrentUser.OpenSubKey(StateKeyPath, writable: true);
+                if (state?.GetValue(PolicyExplorerStartValueName) is not long ticks)
+                {
+                    return;
+                }
+
+                state.DeleteValue(PolicyExplorerStartValueName, throwOnMissingValue: false);
+                if (TryGetExplorerStartTimeUtc() is DateTime start && IsSameStart(start, new DateTime(ticks, DateTimeKind.Utc)))
+                {
+                    RestartExplorer();
+                }
+            }
+            catch (Exception ex)
+            {
+                ErrorLog.Write("HideClockPolicy", ex);
+            }
+        }
+
+        /// <summary>סבילות של שנייה, כמו ב-NeedsExplorerRestart.</summary>
+        internal static bool IsSameStart(DateTime a, DateTime b) => Math.Abs((a - b).TotalSeconds) < 1;
 
         /// <summary>מחזיר את השעון, לשימוש ביציאה ובקריסה: לא זורק.</summary>
         public static void RestoreNow()
