@@ -203,6 +203,7 @@ procedure RestoreWindows11Clock();
 var
   AdvancedKeyPath: string;
   Original, Current: Cardinal;
+  TimeFormat: string;
 begin
   AdvancedKeyPath := 'Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced';
 
@@ -219,6 +220,21 @@ begin
     RegDeleteValue(HKCU, 'Software\Tarichon', 'OriginalShowSystrayDateTime');
   end;
   RegDeleteValue(HKCU, 'Software\Tarichon', 'PolicyClearedExplorerStart');
+
+  // שחזור תבנית השעה והשניות, אם התוכנה הרחיבה את השעון
+  if RegQueryStringValue(HKCU, 'Software\Tarichon', 'OriginalTimeFormat', TimeFormat) then
+  begin
+    RegWriteStringValue(HKCU, 'Control Panel\International', 'sTimeFormat', TimeFormat);
+    if RegQueryDWordValue(HKCU, 'Software\Tarichon', 'OriginalShowSeconds', Original) then
+    begin
+      if Original = 2 then
+        RegDeleteValue(HKCU, AdvancedKeyPath, 'ShowSecondsInSystemClock')
+      else
+        RegWriteDWordValue(HKCU, AdvancedKeyPath, 'ShowSecondsInSystemClock', Original);
+    end;
+    RegDeleteValue(HKCU, 'Software\Tarichon', 'OriginalTimeFormat');
+    RegDeleteValue(HKCU, 'Software\Tarichon', 'OriginalShowSeconds');
+  end;
 
   RegDeleteKeyIfEmpty(HKCU, 'Software\Tarichon');
 end;

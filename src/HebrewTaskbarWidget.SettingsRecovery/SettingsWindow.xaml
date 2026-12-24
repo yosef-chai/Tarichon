@@ -406,7 +406,7 @@
 
                         <TextBlock Style="{StaticResource GroupHeader}" Text="השעון של Windows" />
                         <controls:SettingsCard x:Name="HideWindowsClockCard" x:FieldModifier="internal" Glyph="&#xE917;" Header="החלפת השעון של Windows"
-                                               Description="הוידג'ט מוצג במקום השעון והתאריך של Windows, שיחזרו כשתאריכון ייסגר. השעון מוסתר בכל המסכים."
+                                               Description="הוידג'ט מוצג במקום השעון והתאריך של Windows, שיחזרו כשתאריכון ייסגר."
                                                Keywords="הסתרת התאריך והשעה Explorer רווח צמצום">
                             <ToggleSwitch x:Name="HideWindowsClockCheckBox" x:FieldModifier="internal" Toggled="HideWindowsClockCheckBox_CheckedChanged" />
                             <controls:SettingsCard.Details>
@@ -482,6 +482,14 @@
                 <!-- עמוד 2: לוח עברי ומועדים -->
                 <ScrollViewer x:Name="CalendarTabScrollViewer" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
                     <StackPanel Style="{StaticResource PageStackStyle}">
+                        <controls:SettingsCard Glyph="&#xE8AB;" Header="בלוח עברי ולועזי" Keywords="שולט ראשי לוח שנה רשת חודשים תאריך לועזי"
+                                               Description="לפי איזה לוח בנויים החודשים בלוח השנה. התאריך בלוח השני מופיע בקטן בכל יום.">
+                            <ComboBox x:Name="BothModeLeadComboBox" x:FieldModifier="internal" MinWidth="220"
+                                      AutomationProperties.Name="בלוח עברי ולועזי">
+                                <ComboBoxItem Content="לוח עברי 'שולט'" />
+                                <ComboBoxItem Content="לוח לועזי 'שולט'" />
+                            </ComboBox>
+                        </controls:SettingsCard>
                         <controls:SettingsCard Glyph="&#xE909;" Header="לוח המועדים" Keywords="ישראל חו&quot;ל תפוצות גלויות יום טוב שני פרשה"
                                                Description="קובע את ימי החג, יום טוב שני של גלויות ופרשת השבוע">
                             <ComboBox x:Name="HolidayRegionComboBox" MinWidth="220" SelectionChanged="HolidaySettingControl_Changed">

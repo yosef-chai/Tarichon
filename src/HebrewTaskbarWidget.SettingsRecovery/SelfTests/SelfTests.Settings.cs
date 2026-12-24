@@ -220,7 +220,13 @@ namespace HebrewTaskbarWidget.SelfTests
                 window.ZmanimPopupOrderComboBox.SelectedIndex = 1;
                 await ApplyAsync(window);
                 Check(SettingsService.Current.ZmanimPopupCalendarOnTop, "הבחירה לא נשמרה");
-                Check(await WaitUntilAsync(() => Grid.GetRow(popup.CalendarHost) == 1), "לוח השנה לא עלה בלוח הפתוח");
+                Check(await WaitUntilAsync(() => Grid.GetRow(popup.CalendarHost) == 0), "לוח השנה לא עלה בלוח הפתוח");
+
+                CheckEqual(CalendarSystem.Hebrew, popup.HebrewDatePicker.Mode, "העברי שולט כברירת מחדל");
+                window.BothModeLeadComboBox.SelectedIndex = 1;
+                await ApplyAsync(window);
+                Check(!SettingsService.Current.ZmanimPopupHebrewCalendarLeads, "הלוח השולט לא נשמר");
+                Check(await WaitUntilAsync(() => popup.HebrewDatePicker.Mode == CalendarSystem.Gregorian), "הלוח הפתוח לא עבר ללועזי");
                 popup.Close();
             });
         }
@@ -401,6 +407,7 @@ namespace HebrewTaskbarWidget.SelfTests
                 window.HideWindowsClockCheckBox.IsOn = true;
                 await WaitIdleAsync();
                 Check(window.ShowGregorianClockCheckBox.IsOn, "השעה הלועזית נשארה כבויה");
+                Check(window.ShowSecondsCheckBox.IsOn, "השניות לא הודלקו");
                 await ApplyAsync(window);
                 Check(SettingsService.Current.HideWindowsClock && SettingsService.Current.ShowGregorianClock, "לא נשמר");
                 Check(WindowsClockVisibilityService.HideNative(), "ההסתרה מול מפתח הבדיקות נכשלה");
@@ -696,6 +703,7 @@ namespace HebrewTaskbarWidget.SelfTests
                 LockOverlayPosition = true,
                 ZmanimPopupAlignment = ZmanimPopupAlignment.LeftEdge,
                 ZmanimPopupCalendarOnTop = true,
+                ZmanimPopupHebrewCalendarLeads = false,
                 UseCustomFont = true,
                 FontFamilyName = "Arial",
                 FontSize = 14.5,
@@ -742,7 +750,6 @@ namespace HebrewTaskbarWidget.SelfTests
                 NotificationPlaySound = true,
                 NotificationSoundSource = NotificationSoundSourceMode.Fixed,
                 ZmanimPopupZmanimExpanded = false,
-                ZmanimPopupCalendarExpanded = true,
                 ZmanimPopupCalendarMode = CalendarDisplayMode.Gregorian,
                 OverlayEnabled = true,
                 OverlayShowTime = false,

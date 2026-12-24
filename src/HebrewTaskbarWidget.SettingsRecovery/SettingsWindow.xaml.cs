@@ -218,6 +218,7 @@ namespace HebrewTaskbarWidget
                 CustomTextColorHex = source.CustomTextColorHex,
                 ZmanimPopupAlignment = source.ZmanimPopupAlignment,
                 ZmanimPopupCalendarOnTop = source.ZmanimPopupCalendarOnTop,
+                ZmanimPopupHebrewCalendarLeads = source.ZmanimPopupHebrewCalendarLeads,
                 StartWithWindows = source.StartWithWindows,
                 CheckForUpdates = source.CheckForUpdates,
                 HideWindowsClock = source.HideWindowsClock,
@@ -284,7 +285,6 @@ namespace HebrewTaskbarWidget
                 AdvancedNotificationRules = source.AdvancedNotificationRules.Select(CloneAdvancedRule).ToList(),
                 ZmanimPopupCalendarMode = source.ZmanimPopupCalendarMode,
                 ZmanimPopupZmanimExpanded = source.ZmanimPopupZmanimExpanded,
-                ZmanimPopupCalendarExpanded = source.ZmanimPopupCalendarExpanded,
                 OverlayEnabled = source.OverlayEnabled,
                 OverlayShowTime = source.OverlayShowTime,
                 OverlayShowGregorianDate = source.OverlayShowGregorianDate,
@@ -984,6 +984,7 @@ namespace HebrewTaskbarWidget
             HebrewDayChangeTzeitRadio.IsChecked = s.HebrewDayChangeMode == HebrewDayChangeMode.AtTzeitHakochavim;
 
             // --- לוח עברי ומועדים ---
+            BothModeLeadComboBox.SelectedIndex = s.ZmanimPopupHebrewCalendarLeads ? 0 : 1;
             HolidaySettings holidays = s.Holidays ?? new HolidaySettings();
             HolidayRegionComboBox.SelectedIndex = (int)holidays.Region;
             PurimModeComboBox.SelectedIndex = (int)holidays.Purim;
@@ -1608,6 +1609,7 @@ namespace HebrewTaskbarWidget
             if (wantHidden)
             {
                 ShowGregorianClockCheckBox.IsOn = true;
+                ShowSecondsCheckBox.IsOn = true; // כמו שעון Windows עם שניות; אפשר לכבות אחר כך
             }
 
             // רווח שצומצם נשאר מצומצם עד הפעלה מחדש נוספת של Explorer
@@ -2278,6 +2280,7 @@ namespace HebrewTaskbarWidget
 
                 ZmanimPopupAlignment = (ZmanimPopupAlignment)Math.Max(0, ZmanimPopupAlignmentComboBox.SelectedIndex),
                 ZmanimPopupCalendarOnTop = ZmanimPopupOrderComboBox.SelectedIndex == 1,
+                ZmanimPopupHebrewCalendarLeads = BothModeLeadComboBox.SelectedIndex != 1,
                 StartWithWindows = StartWithWindowsCheckBox.IsOn,
                 CheckForUpdates = CheckForUpdatesCheckBox.IsOn,
                 HideWindowsClock = HideWindowsClockCheckBox.IsOn,
@@ -2371,7 +2374,6 @@ namespace HebrewTaskbarWidget
                 // נקבעים בכפתורי לוח הזמנים, ולכן נלקחים מהערך העדכני
                 ZmanimPopupCalendarMode = current.ZmanimPopupCalendarMode,
                 ZmanimPopupZmanimExpanded = current.ZmanimPopupZmanimExpanded,
-                ZmanimPopupCalendarExpanded = current.ZmanimPopupCalendarExpanded,
 
                 // --- שולחן העבודה ---
                 OverlayEnabled = OverlayEnabledCheckBox.IsOn,

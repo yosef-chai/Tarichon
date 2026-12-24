@@ -108,6 +108,67 @@ namespace HebrewTaskbarWidget.Services
         private static long _uiaLastDemandTicks;
         private static RECT? _uiaChevronRect;
         private static IntPtr _uiaChevronTray;
+        private static RECT? _uiaClockRect;
+
+        /// <summary>כפתור השעון של Windows 11, לפי התווים הבלתי נראים (או התאריך) שבשמו.</summary>
+        public static bool TryLocateClockButton(out RECT rect)
+        {
+            TryLocateChevronViaUIAutomation(out _); // מפעיל את לולאת ה-UIA ומשאיר אותה ערה
+            lock (UiaSync)
+            {
+                rect = _uiaClockRect ?? default;
+                return _uiaClockRect is not null;
+            }
+        }
+
+        private static RECT? FindClockRect(IntPtr trayWnd, ref AutomationElement? cachedClock)
+        {
+            // כמו בחץ: שומרים את הכפתור שנמצא, וסורקים את כל שורת המשימות רק כשהוא כבר לא תקף
+            if (cachedClock is not null)
+            {
+                try
+                {
+                    UiaRect bounds = cachedClock.Current.BoundingRectangle;
+                    if (!bounds.IsEmpty && bounds.Width > 0 && bounds.Height > 0)
+                    {
+                        return ToRect(bounds);
+                    }
+                }
+                catch
+                {
+                    // הכפתור הוסר - מחפשים מחדש
+                }
+
+                cachedClock = null;
+            }
+
+            try
+            {
+                var condition = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button);
+                string today = DateTime.Now.ToString("d", AppTimeService.GregorianDisplayCulture);
+                foreach (AutomationElement button in AutomationElement.FromHandle(trayWnd)!.FindAll(TreeScope.Descendants, condition))
+                {
+                    string name = button.Current.Name;
+                    if (name.IndexOf(ClockSpaceReserver.Filler) >= 0 || name.Contains(today))
+                    {
+                        UiaRect bounds = button.Current.BoundingRectangle;
+                        if (bounds.IsEmpty)
+                        {
+                            return null;
+                        }
+
+                        cachedClock = button;
+                        return ToRect(bounds);
+                    }
+                }
+            }
+            catch
+            {
+                // Explorer עסוק או עולה מחדש: ננסה בסבב הבא
+            }
+
+            return null;
+        }
 
         private static bool TryLocateChevronViaUIAutomation(out RECT chevronRect)
         {
@@ -156,6 +217,7 @@ namespace HebrewTaskbarWidget.Services
         private static void UiaLoop()
         {
             AutomationElement? cachedChevron = null;
+            AutomationElement? cachedClock = null;
             IntPtr cachedTray = IntPtr.Zero;
 
             while (true)
@@ -178,6 +240,7 @@ namespace HebrewTaskbarWidget.Services
                 if (trayWnd != cachedTray)
                 {
                     cachedChevron = null;
+                    cachedClock = null;
                     cachedTray = trayWnd;
                 }
 
@@ -188,8 +251,12 @@ namespace HebrewTaskbarWidget.Services
                     completed = TryFindChevronRect(trayWnd, ref cachedChevron, out found);
                 }
 
+                RECT? clock = trayWnd != IntPtr.Zero && ClockSpaceReserver.IsActive ? FindClockRect(trayWnd, ref cachedClock) : null;
+
                 lock (UiaSync)
                 {
+                    _uiaClockRect = clock;
+
                     // חיפוש שנכשל באמצע (Explorer עסוק או עלה מחדש) לא מוחק את המיקום הקודם.
                     if (completed || _uiaChevronTray != trayWnd)
                     {

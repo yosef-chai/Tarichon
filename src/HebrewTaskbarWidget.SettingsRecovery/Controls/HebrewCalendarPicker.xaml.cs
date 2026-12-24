@@ -1,10 +1,13 @@
+using System.Globalization;
 using HebrewTaskbarWidget.Models;
 using HebrewTaskbarWidget.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
+using Windows.System;
 
 namespace HebrewTaskbarWidget.Controls
 {
@@ -20,18 +23,30 @@ namespace HebrewTaskbarWidget.Controls
         private int _displayedYear;
         private int _displayedMonth;
 
-        // תצוגת השנה (בחירת חודש ושנה) במקום רשת הימים
-        private bool _yearView;
+        // בחירת תאריך (יום, חודש, שנה) במקום רשת הימים; null כשמוצגת הרשת
+        private CalendarSystem? _pickSystem;
 
-        // הצבת ערך ב-YearBox מהקוד מפעילה ValueChanged
-        private bool _settingYearBox;
+        // בזמן מילוי הרשימות מהקוד SelectionChanged אינו בחירה של המשתמש
+        private bool _fillingDateLists;
+
+        // מה שהמשתמש בחר; התאריך בפועל מותאם לשנה (HebrewDatePick.Resolve)
+        private int _pickYear;
+        private HebrewMonth _pickHebrewMonth;
+        private int _pickGregorianMonth;
+        private int _pickDay;
 
         public DateTime? SelectedDate { get; private set; }
 
         public CalendarDisplayMode DisplayMode { get; private set; } = CalendarDisplayMode.Both;
 
-        /// <summary>הלוח שלפיו בנויה הרשת: עברי רק בתצוגת "עברי", אחרת לועזי.</summary>
-        public CalendarSystem Mode => DisplayMode == CalendarDisplayMode.Hebrew ? CalendarSystem.Hebrew : CalendarSystem.Gregorian;
+        /// <summary>ב"עברי ולועזי": האם הרשת לפי החודשים העבריים (והלועזי בקטן).</summary>
+        public bool HebrewLeads { get; private set; } = true;
+
+        /// <summary>הלוח שלפיו בנויה הרשת: עברי בתצוגת "עברי", וב"עברי ולועזי" כשהעברי שולט.</summary>
+        public CalendarSystem Mode =>
+            DisplayMode == CalendarDisplayMode.Hebrew || (DisplayMode == CalendarDisplayMode.Both && HebrewLeads)
+                ? CalendarSystem.Hebrew
+                : CalendarSystem.Gregorian;
 
         /// <summary>מופעל כשבוחרים יום ברשת (לא בניווט בין חודשים).</summary>
         public event EventHandler<DateTime>? DateSelected;
@@ -45,7 +60,7 @@ namespace HebrewTaskbarWidget.Controls
         public void ShowMonthContaining(DateTime gregorianDate)
         {
             SelectedDate = gregorianDate.Date;
-            _yearView = false;
+            _pickSystem = null;
             (_displayedYear, _displayedMonth) = CalendarMonthBuilder.MonthContaining(Mode, gregorianDate);
             Rebuild();
         }
@@ -58,62 +73,195 @@ namespace HebrewTaskbarWidget.Controls
             Rebuild();
         }
 
+        /// <summary>מחליף את הלוח ה"שולט" ב"עברי ולועזי" ונשאר על החודש של היום הנבחר.</summary>
+        public void SetHebrewLeads(bool hebrewLeads)
+        {
+            if (HebrewLeads != hebrewLeads)
+            {
+                HebrewLeads = hebrewLeads;
+                SetMode(DisplayMode);
+            }
+        }
+
         private void PrevMonthButton_Click(object sender, RoutedEventArgs e) => StepMonth(-1);
 
         private void NextMonthButton_Click(object sender, RoutedEventArgs e) => StepMonth(1);
 
         private void StepMonth(int delta)
         {
-            if (_yearView)
-            {
-                MoveToYear(_displayedYear + delta);
-                return;
-            }
-
             (_displayedYear, _displayedMonth) = CalendarMonthBuilder.Step(Mode, _displayedYear, _displayedMonth, delta);
             Rebuild();
             AnimateMonthChange(delta);
         }
 
-        private void TitleButton_Click(object sender, RoutedEventArgs e) => SetYearView(!_yearView);
+        private void HebrewTitleButton_Click(object sender, RoutedEventArgs e) => ToggleDatePicker(CalendarSystem.Hebrew);
 
-        /// <summary>מעבר בין רשת הימים לבחירת חודש ושנה. הגובה זהה, כך שהלוח לא קופץ.</summary>
-        internal void SetYearView(bool yearView)
+        private void GregorianTitleButton_Click(object sender, RoutedEventArgs e) => ToggleDatePicker(CalendarSystem.Gregorian);
+
+        private void ToggleDatePicker(CalendarSystem system) => ShowDatePicker(_pickSystem == system ? null : system);
+
+        /// <summary>מעבר בין רשת הימים (null) לבחירת תאריך בלוח הנתון, החל מהיום הנבחר. הגובה זהה.</summary>
+        internal void ShowDatePicker(CalendarSystem? system)
         {
-            _yearView = yearView;
-            Rebuild();
-            if (yearView)
+            _pickSystem = system;
+            if (system is { } chosen)
             {
-                MonthsGrid.Children.OfType<Button>().FirstOrDefault(b => b.Tag is int m && m == _displayedMonth)?.Focus(FocusState.Programmatic);
+                DateTime current = SelectedDate ?? AppTimeService.Today();
+                if (chosen == CalendarSystem.Hebrew)
+                {
+                    HebrewDate hebrew = HebrewCalendarMath.FromGregorian(current);
+                    (_pickYear, _pickHebrewMonth, _pickDay) = HebrewDatePick.Resolve(hebrew.Year, hebrew.Month, hebrew.Day);
+                }
+                else
+                {
+                    (int minYear, int maxYear) = PickYears(chosen);
+                    (_pickYear, _pickGregorianMonth, _pickDay) = (Math.Clamp(current.Year, minYear, maxYear), current.Month, current.Day);
+                }
+            }
+
+            Rebuild();
+            if (system is not null)
+            {
+                // הרשימות צריכות להיות פרוסות לפני הגלילה אל הבחירה
+                DatePickView.UpdateLayout();
+                FillDateLists(scrollAll: true);
+                DayList.Focus(FocusState.Programmatic);
             }
         }
 
-        private void YearBox_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+        // בלועזי השנה האחרונה נתמכת רק בחלקה
+        private static (int Min, int Max) PickYears(CalendarSystem system)
         {
-            if (_settingYearBox || double.IsNaN(args.NewValue))
+            if (system == CalendarSystem.Hebrew)
+            {
+                return (HebrewDatePick.MinYear, HebrewDatePick.MaxYear);
+            }
+
+            (int min, int max) = CalendarMonthBuilder.SupportedYears(system);
+            return (min, max - 1);
+        }
+
+        /// <summary>התאריך שנבחר ברשימות, מותאם לחודש ולשנה (יום 31 בחודש קצר הוא היום האחרון בו).</summary>
+        private DateTime PickedDate()
+        {
+            if (_pickSystem == CalendarSystem.Hebrew)
+            {
+                HebrewDate date = HebrewDatePick.Resolve(_pickYear, _pickHebrewMonth, _pickDay);
+                return HebrewCalendarMath.ToGregorian(date.Year, date.Month, date.Day);
+            }
+
+            return new DateTime(_pickYear, _pickGregorianMonth, Math.Min(_pickDay, DateTime.DaysInMonth(_pickYear, _pickGregorianMonth)));
+        }
+
+        private void FillDateLists(bool scrollAll = false)
+        {
+            if (_pickSystem is not { } system)
             {
                 return;
             }
 
-            MoveToYear((int)Math.Round(args.NewValue));
-        }
+            DateTime picked = PickedDate();
+            HebrewDate hebrew = HebrewCalendarMath.FromGregorian(picked);
+            (int minYear, int maxYear) = PickYears(system);
 
-        /// <summary>אותו חודש בשנה אחרת; שנה מחוץ לטווח מחזירה את התיבה לשנה המוצגת.</summary>
-        private void MoveToYear(int year)
-        {
-            if (CalendarMonthBuilder.MoveToYear(Mode, _displayedYear, _displayedMonth, year) is { } target)
+            int year, monthIndex, day, dayCount;
+            List<string> monthNames;
+            Func<int, string> formatDay;
+            if (system == CalendarSystem.Hebrew)
             {
-                (_displayedYear, _displayedMonth) = target;
+                List<HebrewMonth> months = HebrewDatePick.Months(hebrew.Year).ToList();
+                year = hebrew.Year;
+                monthNames = months.Select(m => HebrewCalendarMath.MonthName(hebrew.Year, m)).ToList();
+                monthIndex = months.IndexOf(hebrew.Month);
+                day = hebrew.Day;
+                dayCount = HebrewCalendarMath.DaysInMonth(hebrew.Year, hebrew.Month);
+                formatDay = HebrewGematria.FormatDay;
+            }
+            else
+            {
+                year = picked.Year;
+                monthNames = Enumerable.Range(1, 12).Select(CalendarMonthBuilder.GetGregorianMonthName).ToList();
+                monthIndex = picked.Month - 1;
+                day = picked.Day;
+                dayCount = DateTime.DaysInMonth(picked.Year, picked.Month);
+                formatDay = d => d.ToString(CultureInfo.InvariantCulture);
             }
 
-            Rebuild();
+            List<string> years = Enumerable.Range(minYear, maxYear - minYear + 1)
+                .Select(y => CalendarMonthBuilder.FormatYear(system, y)).ToList();
+
+            _fillingDateLists = true;
+            SetDateList(YearList, years, year - minYear, scrollAll);
+            SetDateList(MonthList, monthNames, monthIndex, scrollAll);
+            SetDateList(DayList, Enumerable.Range(1, dayCount).Select(formatDay).ToList(), day - 1, scrollAll);
+            _fillingDateLists = false;
+
+            DatePreviewText.Text = system == CalendarSystem.Hebrew
+                ? $"{picked.Day} ב{CalendarMonthBuilder.GetGregorianMonthName(picked.Month)} {picked.Year}"
+                : $"{HebrewGematria.FormatDay(hebrew.Day)} {HebrewCalendarMath.MonthName(hebrew.Year, hebrew.Month)} {HebrewGematria.FormatYear(hebrew.Year)}";
         }
 
-        private void SelectMonth(int month)
+        /// <summary>מחליף פריטים רק כשהשתנו, כדי לא לאבד את מקום הגלילה.</summary>
+        private static void SetDateList(ListView list, List<string> items, int selected, bool scroll)
         {
-            _displayedMonth = month;
-            SetYearView(false);
-            AnimateMonthChange(1);
+            bool changed = list.ItemsSource is not List<string> current || !current.SequenceEqual(items);
+            if (changed)
+            {
+                list.ItemsSource = items;
+            }
+
+            list.SelectedIndex = selected;
+            if (changed || scroll)
+            {
+                // שתי שורות מעל הבחירה, כדי שהיא תופיע באמצע בערך
+                list.UpdateLayout();
+                list.ScrollIntoView(items[Math.Max(0, selected - 2)], ScrollIntoViewAlignment.Leading);
+            }
+        }
+
+        private void DateList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_fillingDateLists || _pickSystem is not { } system || sender is not ListView list || list.SelectedIndex < 0)
+            {
+                return;
+            }
+
+            if (list == DayList)
+            {
+                _pickDay = list.SelectedIndex + 1;
+            }
+            else if (list == YearList)
+            {
+                _pickYear = PickYears(system).Min + list.SelectedIndex;
+            }
+            else if (system == CalendarSystem.Hebrew)
+            {
+                _pickHebrewMonth = HebrewDatePick.Months(_pickYear)[list.SelectedIndex];
+            }
+            else
+            {
+                _pickGregorianMonth = list.SelectedIndex + 1;
+            }
+
+            FillDateLists();
+        }
+
+        private void DateGoButton_Click(object sender, RoutedEventArgs e) => ApplyPickedDate();
+
+        private void DatePickView_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+        {
+            if (e.Key == VirtualKey.Enter && e.OriginalSource is ListViewItem)
+            {
+                ApplyPickedDate();
+                e.Handled = true;
+            }
+        }
+
+        private void ApplyPickedDate()
+        {
+            DateTime date = PickedDate();
+            _pickSystem = null;
+            SelectDate(date);
         }
 
         /// <summary>החודש החדש נכנס מלמטה (הבא) או מלמעלה (הקודם), כמו בלוח השנה של Windows 11.</summary>
@@ -144,22 +292,25 @@ namespace HebrewTaskbarWidget.Controls
                 (_displayedYear, _displayedMonth) = CalendarMonthBuilder.MonthContaining(Mode, AppTimeService.Today());
             }
 
-            DayView.Visibility = _yearView ? Visibility.Collapsed : Visibility.Visible;
-            MonthView.Visibility = _yearView ? Visibility.Visible : Visibility.Collapsed;
-            AutomationProperties.SetName(TitleButton, _yearView ? "חזרה לימי החודש" : "בחירת חודש ושנה");
-            if (_yearView)
-            {
-                RebuildYearView();
-                return;
-            }
+            bool picking = _pickSystem is not null;
+            DayView.Visibility = picking ? Visibility.Collapsed : Visibility.Visible;
+            DatePickView.Visibility = picking ? Visibility.Visible : Visibility.Collapsed;
+            PrevMonthButton.Visibility = picking ? Visibility.Collapsed : Visibility.Visible;
+            NextMonthButton.Visibility = PrevMonthButton.Visibility;
 
-            SetStepButtons("חודש קודם", "חודש הבא");
             CalendarMonthView view = CalendarMonthBuilder.Build(Mode, _displayedYear, _displayedMonth);
             bool both = DisplayMode == CalendarDisplayMode.Both;
-            MonthYearText.Text = view.Title;
-            // החודשים בלוח השני: בעברי הלועזיים, ב"עברי ולועזי" העבריים
-            SubtitleText.Text = view.Subtitle;
-            SubtitleText.Visibility = DisplayMode == CalendarDisplayMode.Gregorian ? Visibility.Collapsed : Visibility.Visible;
+
+            // העברי תמיד למעלה והלועזי למטה, בכל התצוגות
+            bool hebrewGrid = Mode == CalendarSystem.Hebrew;
+            SetTitleLine(HebrewTitleButton, HebrewTitleText, hebrewGrid ? view.Title : view.Subtitle,
+                CalendarSystem.Hebrew, "בחירת תאריך עברי");
+            SetTitleLine(GregorianTitleButton, GregorianTitleText, hebrewGrid ? view.Subtitle : view.Title,
+                CalendarSystem.Gregorian, "בחירת תאריך לועזי");
+            if (picking)
+            {
+                return;
+            }
 
             PrevMonthButton.IsEnabled = CalendarMonthBuilder.Step(Mode, _displayedYear, _displayedMonth, -1) != (_displayedYear, _displayedMonth);
             NextMonthButton.IsEnabled = CalendarMonthBuilder.Step(Mode, _displayedYear, _displayedMonth, 1) != (_displayedYear, _displayedMonth);
@@ -208,70 +359,15 @@ namespace HebrewTaskbarWidget.Controls
             }
         }
 
-        /// <summary>כותרת השנה, תיבת השנה וחודשי השנה (12 או 13) בארבע עמודות.</summary>
-        private void RebuildYearView()
+        /// <summary>שורת כותרת; השורה שהבחירה שלה פתוחה מסומנת בקו תחתון.</summary>
+        private void SetTitleLine(Button button, TextBlock text, string value, CalendarSystem system, string action)
         {
-            CalendarSystem system = Mode;
-            MonthYearText.Text = CalendarMonthBuilder.FormatYear(system, _displayedYear);
-            SubtitleText.Text = CalendarMonthBuilder.BuildYearSubtitle(system, _displayedYear);
-            SubtitleText.Visibility = DisplayMode == CalendarDisplayMode.Gregorian ? Visibility.Collapsed : Visibility.Visible;
-
-            SetStepButtons("שנה קודמת", "שנה הבאה");
-            PrevMonthButton.IsEnabled = CalendarMonthBuilder.MoveToYear(system, _displayedYear, _displayedMonth, _displayedYear - 1) is not null;
-            NextMonthButton.IsEnabled = CalendarMonthBuilder.MoveToYear(system, _displayedYear, _displayedMonth, _displayedYear + 1) is not null;
-
-            (int minYear, int maxYear) = CalendarMonthBuilder.SupportedYears(system);
-            _settingYearBox = true;
-            YearBox.Minimum = minYear;
-            YearBox.Maximum = maxYear;
-            YearBox.Value = _displayedYear;
-            _settingYearBox = false;
-            YearHintText.Text = system == CalendarSystem.Hebrew ? "לדוגמה 5787" : $"{minYear}–{maxYear}";
-
-            int months = CalendarMonthBuilder.MonthsInYear(system, _displayedYear);
-            int columns = MonthsGrid.ColumnDefinitions.Count;
-            MonthsGrid.Children.Clear();
-            MonthsGrid.RowDefinitions.Clear();
-            for (int r = 0; r < (months + columns - 1) / columns; r++)
-            {
-                MonthsGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            }
-
-            (int todayYear, int todayMonth) = CalendarMonthBuilder.MonthContaining(system, AppTimeService.Today());
-            for (int month = 1; month <= months; month++)
-            {
-                string name = CalendarMonthBuilder.GetMonthName(system, _displayedYear, month);
-                bool isCurrent = _displayedYear == todayYear && month == todayMonth;
-                string styleKey = (month == _displayedMonth, isCurrent) switch
-                {
-                    (true, true) => "DisplayedCurrentMonthCellButtonStyle",
-                    (true, false) => "DisplayedMonthCellButtonStyle",
-                    (false, true) => "CurrentMonthCellButtonStyle",
-                    _ => "MonthCellButtonStyle",
-                };
-                var button = new Button
-                {
-                    Content = name,
-                    Tag = month,
-                    Style = (Style)Resources[styleKey],
-                    IsEnabled = CalendarMonthBuilder.IsMonthSupported(system, _displayedYear, month),
-                };
-
-                AutomationProperties.SetName(button, $"{name} {CalendarMonthBuilder.FormatYear(system, _displayedYear)}");
-                int selected = month;
-                button.Click += (_, _) => SelectMonth(selected);
-                Grid.SetRow(button, (month - 1) / columns);
-                Grid.SetColumn(button, (month - 1) % columns);
-                MonthsGrid.Children.Add(button);
-            }
-        }
-
-        private void SetStepButtons(string previous, string next)
-        {
-            ToolTipService.SetToolTip(PrevMonthButton, previous);
-            AutomationProperties.SetName(PrevMonthButton, previous);
-            ToolTipService.SetToolTip(NextMonthButton, next);
-            AutomationProperties.SetName(NextMonthButton, next);
+            bool active = _pickSystem == system;
+            text.Text = value;
+            text.TextDecorations = active ? Windows.UI.Text.TextDecorations.Underline : Windows.UI.Text.TextDecorations.None;
+            string name = active ? "חזרה לימי החודש" : action;
+            ToolTipService.SetToolTip(button, name);
+            AutomationProperties.SetName(button, name);
         }
 
         private static StackPanel BuildCellContent(CalendarDayCell cell, bool withSecondary, bool isToday)

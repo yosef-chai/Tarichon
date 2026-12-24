@@ -151,6 +151,7 @@ namespace HebrewTaskbarWidget.Services
             try
             {
                 Apply(false);
+                ClockSpaceReserver.Restore();
             }
             catch (Exception ex)
             {

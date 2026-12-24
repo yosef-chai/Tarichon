@@ -97,25 +97,22 @@
             <Setter Property="Foreground" Value="{ThemeResource SecondaryForegroundBrush}" />
         </Style>
 
-        <!-- חודש בתצוגת השנה: אריח שקוף; החודש המוצג מסומן במסגרת והנוכחי בצבע ההדגשה (מהקוד) -->
-        <Style x:Key="MonthCellButtonStyle" TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
-            <Setter Property="HorizontalAlignment" Value="Stretch" />
-            <Setter Property="VerticalAlignment" Value="Stretch" />
-            <Setter Property="Margin" Value="2" />
+        <!-- אחת משתי שורות הכותרת -->
+        <Style x:Key="TitleLineButtonStyle" TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Padding" Value="6,0" />
+            <Setter Property="BorderThickness" Value="0" />
             <Setter Property="CornerRadius" Value="4" />
-            <Setter Property="FontSize" Value="13" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
         </Style>
-        <Style x:Key="CurrentMonthCellButtonStyle" TargetType="Button" BasedOn="{StaticResource MonthCellButtonStyle}">
-            <Setter Property="Foreground" Value="{ThemeResource AccentForegroundBrush}" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-        </Style>
-        <Style x:Key="DisplayedMonthCellButtonStyle" TargetType="Button" BasedOn="{StaticResource MonthCellButtonStyle}">
-            <Setter Property="BorderBrush" Value="{ThemeResource AccentFillBrush}" />
-            <Setter Property="BorderThickness" Value="2" />
-        </Style>
-        <Style x:Key="DisplayedCurrentMonthCellButtonStyle" TargetType="Button" BasedOn="{StaticResource DisplayedMonthCellButtonStyle}">
-            <Setter Property="Foreground" Value="{ThemeResource AccentForegroundBrush}" />
-            <Setter Property="FontWeight" Value="SemiBold" />
+
+        <!-- שורה ברשימות היום, החודש והשנה של בחירת תאריך -->
+        <Style x:Key="DatePartItemStyle" TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+            <Setter Property="MinHeight" Value="32" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Padding" Value="4,0" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
         </Style>
 
         <Style x:Key="WeekdayHeaderText" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
@@ -135,17 +132,20 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <!-- לחיצה על הכותרת עוברת לבחירת חודש ושנה, כמו בלוח השנה של Windows. בלי ריפוד אנכי: שתי השורות ומסגרת הכפתור נכנסות ב-MinHeight, כך שגובה הלוח זהה בכל התצוגות -->
-            <Button Grid.Column="0" x:Name="TitleButton" x:FieldModifier="internal" Style="{StaticResource SubtleButtonStyle}"
-                    HorizontalAlignment="Left" HorizontalContentAlignment="Left" Padding="6,0" Margin="-6,0,0,0" CornerRadius="4"
-                    Click="TitleButton_Click" ToolTipService.ToolTip="בחירת חודש ושנה">
-                <StackPanel>
-                    <TextBlock x:Name="MonthYearText" x:FieldModifier="internal" Style="{StaticResource BodyStrongTextBlockStyle}"
+            <!-- הכותרת מחולקת לשני כפתורים: למעלה החודש העברי ובחירת תאריך עברי, ולמטה הלועזי.
+                 גובהם יחד 40 (MinHeight), כך שגובה הלוח זהה בכל התצוגות -->
+            <StackPanel Grid.Column="0" HorizontalAlignment="Left" Margin="-6,0,0,0">
+                <Button x:Name="HebrewTitleButton" x:FieldModifier="internal" Style="{StaticResource TitleLineButtonStyle}"
+                        Height="21" Click="HebrewTitleButton_Click">
+                    <TextBlock x:Name="HebrewTitleText" x:FieldModifier="internal" Style="{StaticResource BodyStrongTextBlockStyle}"
                                Foreground="{ThemeResource PrimaryForegroundBrush}" />
-                    <TextBlock x:Name="SubtitleText" x:FieldModifier="internal" Style="{StaticResource CaptionTextBlockStyle}"
+                </Button>
+                <Button x:Name="GregorianTitleButton" x:FieldModifier="internal" Style="{StaticResource TitleLineButtonStyle}"
+                        Height="19" Click="GregorianTitleButton_Click">
+                    <TextBlock x:Name="GregorianTitleText" x:FieldModifier="internal" Style="{StaticResource CaptionTextBlockStyle}"
                                Foreground="{ThemeResource SecondaryForegroundBrush}" />
-                </StackPanel>
-            </Button>
+                </Button>
+            </StackPanel>
 
             <Button Grid.Column="1" x:Name="PrevMonthButton" x:FieldModifier="internal" Style="{StaticResource CaretButtonStyle}"
                     Content="&#xEDDB;" Click="PrevMonthButton_Click"
@@ -181,25 +181,42 @@
         </Grid>
         </StackPanel>
 
-        <!-- תצוגת השנה, באותו גובה כמו תצוגת החודש (40 ועוד 6 שורות של 42): שנה להקלדה ואריחי החודשים -->
-        <Grid x:Name="MonthView" x:FieldModifier="internal" Height="292" Visibility="Collapsed">
+        <!-- בחירת תאריך, עברי או לועזי, באותו גובה כמו תצוגת החודש (40 ועוד 6 שורות של 42). רשימות בתוך הלוח ולא ComboBox: תפריט נפתח היה נחתך באזור החלון -->
+        <Grid x:Name="DatePickView" x:FieldModifier="internal" Height="292" Visibility="Collapsed" ColumnSpacing="6"
+              PreviewKeyDown="DatePickView_PreviewKeyDown">
             <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
+                <RowDefinition Height="28" />
                 <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <StackPanel Orientation="Horizontal" Spacing="8" Margin="4,2,4,8">
-                <TextBlock Text="מעבר לשנה" VerticalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}"
-                           Foreground="{ThemeResource SecondaryForegroundBrush}" />
-                <NumberBox x:Name="YearBox" x:FieldModifier="internal" Width="120" SpinButtonPlacementMode="Compact"
-                           SmallChange="1" LargeChange="10" ValueChanged="YearBox_ValueChanged"
-                           AutomationProperties.Name="שנה" />
-                <TextBlock x:Name="YearHintText" x:FieldModifier="internal" VerticalAlignment="Center"
-                           Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource SecondaryForegroundBrush}" />
-            </StackPanel>
-            <Grid x:Name="MonthsGrid" x:FieldModifier="internal" Grid.Row="1" XYFocusKeyboardNavigation="Enabled" TabFocusNavigation="Once">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <TextBlock Grid.Column="0" Text="יום" Style="{StaticResource WeekdayHeaderText}" />
+            <TextBlock Grid.Column="1" Text="חודש" Style="{StaticResource WeekdayHeaderText}" />
+            <TextBlock Grid.Column="2" Text="שנה" Style="{StaticResource WeekdayHeaderText}" />
+
+            <ListView x:Name="DayList" x:FieldModifier="internal" Grid.Row="1" Grid.Column="0" SelectionMode="Single"
+                      ItemContainerStyle="{StaticResource DatePartItemStyle}" SelectionChanged="DateList_SelectionChanged"
+                      AutomationProperties.Name="יום בחודש" />
+            <ListView x:Name="MonthList" x:FieldModifier="internal" Grid.Row="1" Grid.Column="1" SelectionMode="Single"
+                      ItemContainerStyle="{StaticResource DatePartItemStyle}" SelectionChanged="DateList_SelectionChanged"
+                      AutomationProperties.Name="חודש" />
+            <ListView x:Name="YearList" x:FieldModifier="internal" Grid.Row="1" Grid.Column="2" SelectionMode="Single"
+                      ItemContainerStyle="{StaticResource DatePartItemStyle}" SelectionChanged="DateList_SelectionChanged"
+                      AutomationProperties.Name="שנה" />
+
+            <!-- התאריך המקביל בלוח השני, ואישור -->
+            <Grid Grid.Row="2" Grid.ColumnSpan="3" Margin="4,8,0,0" ColumnSpacing="8">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
+                <TextBlock x:Name="DatePreviewText" x:FieldModifier="internal" VerticalAlignment="Center"
+                           Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource SecondaryForegroundBrush}" />
+                <Button x:Name="DateGoButton" x:FieldModifier="internal" Grid.Column="1" Content="הצגה"
+                        Style="{StaticResource PrimaryActionButtonStyle}" Margin="0" Click="DateGoButton_Click" />
             </Grid>
         </Grid>
     </StackPanel>

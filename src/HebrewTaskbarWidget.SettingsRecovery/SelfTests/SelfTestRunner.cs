@@ -31,8 +31,9 @@ namespace HebrewTaskbarWidget.SelfTests
             Directory.CreateDirectory(settingsDir);
             SettingsService.IsolateForTests(settingsDir);
             StartupService.RunKeyPathOverride = @"Software\TarichonTests\Run";
-            WindowsClockVisibilityService.KeyPathOverride = @"Software\TarichonTests\Clock";
-            Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\TarichonTests\Clock\Advanced").Dispose();
+            // מפתח נפרד מזה של בדיקות היחידה: הן רצות במקביל ומוחקות את שלהן, והבדיקה כאן נכשלה לפעמים
+            WindowsClockVisibilityService.KeyPathOverride = @"Software\TarichonUiTests\Clock";
+            Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\TarichonUiTests\Clock\Advanced").Dispose();
 
             RegisterChecks();
 
